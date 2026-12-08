@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vib"
+version = "0.1.0"
+description = "Local-first video briefs"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "N3bula04"}]
+dynamic = ["dependencies"]
+
+[project.optional-dependencies]
+speakers = ["torch>=2.0", "torchaudio>=2.0", "speechbrain>=1.1.2"]
+nlp = ["spacy>=3.8"]
+entities = ["spacy>=3.8"]
+ocr = ["rapidocr>=3,<4", "onnxruntime"]
+
+[project.scripts]
+vib = "vib.cli:main"
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
