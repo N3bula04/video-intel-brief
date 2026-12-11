@@ -11,6 +11,7 @@ from statistics import median
 from .claims import claim_rows, claims_csv
 from .codex_summary import ASSESSMENT
 from .fetch import http_url
+from .intel import five_ws, five_ws_lines, stix_bundle
 from .names import _caption_agrees
 from .people import ASSESSMENT_HEADING, identity_role, merge_linked_identities
 from .provenance import NOTE as PROVENANCE_NOTE, provenance_rows
@@ -330,6 +331,35 @@ def _line_language(row) -> str:
     return language_name(row["language"]) if row.get("language") else ""
 
 
+FIVE_WS_NOTE = ("Who, what, when and where come from evidence in this video. Why is an inferred "
+                "assessment. The same summary is in intel.json, and stix.json holds a STIX 2.1 bundle "
+                "for threat intel platforms.")
+
+
+def _five_ws_sections(brief):
+    intel = brief.get("intel") or five_ws(brief)
+    return five_ws_lines(intel)
+
+
+def _html_five_ws(brief):
+    parts = []
+    for heading, lines in _five_ws_sections(brief):
+        items = "".join(f"<li>{_html_text(line)}</li>" for line in lines) or "<li>Nothing found.</li>"
+        parts.append(f"<h3>{_html_text(heading)}</h3><ul>{items}</ul>")
+    return (f'<section><h2>Who, what, when, where, why</h2><p>{_html_text(FIVE_WS_NOTE)}</p>'
+            f'{"".join(parts)}</section>')
+
+
+def _markdown_five_ws(brief):
+    lines = ["## Who, what, when, where, why", "", _markdown_text(FIVE_WS_NOTE)]
+    for heading, items in _five_ws_sections(brief):
+        lines.extend(["", f"### {_markdown_text(heading)}", ""])
+        lines.extend(f"- {_markdown_text(item)}" for item in items)
+        if not items:
+            lines.append("- Nothing found.")
+    return [*lines, ""]
+
+
 def _claims_note(brief):
     count = len(claim_rows(brief))
     if not count:
@@ -416,6 +446,7 @@ def render_html(brief: dict, directory: Path) -> str:
 <p>Language: {_html_text(brief["language"])}{confidence}{language_details}
  · Duration: {timestamp(brief["duration"])}</p>{mix_html}</header>
 {provenance_html}
+{_html_five_ws(brief)}
 <section><h2>Topic: {_html_text(brief.get("topic", summary.get("topic")))}</h2>{ai_label}
 <h3>What this video is about</h3><p>{_html_text(brief.get("about", summary.get("about")))}</p>
 <h3>{_html_text(ASSESSMENT_HEADING)}</h3>
@@ -487,6 +518,7 @@ def render_markdown(brief: dict) -> str:
           if language_mix_text(brief) else []),
         f'Duration: {timestamp(brief["duration"])}', "",
         *_markdown_provenance(brief.get("provenance")),
+        *_markdown_five_ws(brief),
         f'## Topic: {_markdown_text(brief.get("topic", summary.get("topic")))}', "",
         "### What this video is about", "",
         *([ASSESSMENT, ""] if brief.get("summarizer") == "codex" else []),
@@ -578,6 +610,7 @@ def write_reports(brief: dict, directory: Path, *, timing_start=None) -> None:
     merge_linked_identities(brief.get("people", []), brief.get("cards", []), brief.get("links", []))
     brief["people_seen"] = _people_seen(brief)
     clean = _redact(brief)
+    clean["intel"] = five_ws(clean)
     outputs = {
         "brief.html": render_html(clean, directory),
         "brief.md": render_markdown(clean),
@@ -586,9 +619,20 @@ def write_reports(brief: dict, directory: Path, *, timing_start=None) -> None:
         (directory / name).write_text(content, encoding="utf-8")
     # The byte-order mark lets Excel open non-English quotes correctly.
     (directory / "claims.csv").write_text(claims_csv(clean), encoding="utf-8-sig")
+    write_intel(clean, directory)
     if timing_start is not None:
         now = perf_counter()
         brief["timings"].update(report_writing=now - started, total=now - timing_start)
         clean["timings"] = brief["timings"]
     (directory / "brief.json").write_text(json.dumps(clean, ensure_ascii=False, indent=2) + "\n",
                                          encoding="utf-8")
+
+
+def write_intel(brief: dict, directory: Path) -> dict:
+    """Write intel.json (who/what/when/where/why) and stix.json (STIX 2.1 bundle)."""
+    intel = brief.get("intel") or five_ws(brief)
+    (directory / "intel.json").write_text(json.dumps(intel, ensure_ascii=False, indent=2) + "\n",
+                                          encoding="utf-8")
+    (directory / "stix.json").write_text(
+        json.dumps(stix_bundle(brief, intel), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return intel
