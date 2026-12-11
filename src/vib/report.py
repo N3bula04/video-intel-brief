@@ -8,10 +8,12 @@ from pathlib import Path
 from time import perf_counter
 from statistics import median
 
+from .claims import claim_rows, claims_csv
 from .codex_summary import ASSESSMENT
 from .fetch import http_url
 from .names import _caption_agrees
 from .people import ASSESSMENT_HEADING, identity_role, merge_linked_identities
+from .provenance import NOTE as PROVENANCE_NOTE, provenance_rows
 
 GALLERY_NOTE = "Faces are grouped by visual similarity within this video. Names come from text evidence."
 
@@ -308,6 +310,15 @@ def _language_details(brief):
     return details
 
 
+def _claims_note(brief):
+    count = len(claim_rows(brief))
+    if not count:
+        return "No speaker claims were flagged, so claims.csv has headers only."
+    noun = "claim" if count == 1 else "claims"
+    return (f"{count} speaker {noun} exported to claims.csv as unverified, each with a suggested "
+            "first check. Treat them as leads to verify, not as findings.")
+
+
 def render_html(brief: dict, directory: Path) -> str:
     source = brief["source"]
     summary = brief["summary"]
@@ -361,6 +372,14 @@ def render_html(brief: dict, directory: Path) -> str:
     candidates = _html_names(row for row in brief.get("names", []) if row["status"] != "assigned")
     ocr_status = f'<p>{_html_text(brief["ocr_status"])}</p>' if brief.get("ocr_status") else ""
     appendix = _time_list(brief.get("sampled_frames", []))
+    provenance = "".join(
+        f"<tr><th>{_html_text(label)}</th><td>{_html_text(value)}</td></tr>"
+        for label, value in provenance_rows(brief.get("provenance"))
+    )
+    provenance_html = (
+        f"<section><h2>Provenance</h2><table><tbody>{provenance}</tbody></table>"
+        f"<p>{_html_text(PROVENANCE_NOTE)}</p></section>" if provenance else ""
+    )
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{CSP}">
@@ -371,6 +390,7 @@ def render_html(brief: dict, directory: Path) -> str:
  · License: {_html_text(source["license"])}</p>
 <p>Language: {_html_text(brief["language"])}{confidence}{language_details}
  · Duration: {timestamp(brief["duration"])}</p></header>
+{provenance_html}
 <section><h2>Topic: {_html_text(brief.get("topic", summary.get("topic")))}</h2>{ai_label}
 <h3>What this video is about</h3><p>{_html_text(brief.get("about", summary.get("about")))}</p>
 <h3>{_html_text(ASSESSMENT_HEADING)}</h3>
@@ -386,6 +406,7 @@ def render_html(brief: dict, directory: Path) -> str:
 {card_html or "<p>No speaker cards available.</p>"}
 {(ai_label + ai_people) if ai_people else ""}</section>
 <section><h2>Key moments</h2>{_time_list(brief["moments"])}
+<p>{_html_text(_claims_note(brief))}</p>
 <details><summary>Appendix: sampled frames</summary>{appendix}</details></section>
 <section><h2>People-appearance timeline</h2>
 <p>Faces are grouped anonymously by visual similarity within this run.</p>
@@ -414,6 +435,15 @@ def _markdown_entities(lines, entities):
     lines.extend(rows or ["None recorded."])
 
 
+def _markdown_provenance(provenance):
+    rows = provenance_rows(provenance)
+    if not rows:
+        return []
+    lines = ["## Provenance", "", "| Field | Value |", "| --- | --- |"]
+    lines.extend(f"| {_markdown_text(label)} | {_markdown_text(value)} |" for label, value in rows)
+    return [*lines, "", _markdown_text(PROVENANCE_NOTE), ""]
+
+
 def render_markdown(brief: dict) -> str:
     source = brief["source"]
     summary = brief["summary"]
@@ -429,6 +459,7 @@ def render_markdown(brief: dict) -> str:
         *([f'Language confidence: {probability:.0%}'] if probability is not None else []),
         *(f"{label}: {_markdown_text(value)}" for label, value in details),
         f'Duration: {timestamp(brief["duration"])}', "",
+        *_markdown_provenance(brief.get("provenance")),
         f'## Topic: {_markdown_text(brief.get("topic", summary.get("topic")))}', "",
         "### What this video is about", "",
         *([ASSESSMENT, ""] if brief.get("summarizer") == "codex" else []),
@@ -489,6 +520,7 @@ def render_markdown(brief: dict) -> str:
                       _markdown_text(person["summary"]), "", _markdown_text(person["stance"])])
         _markdown_items(lines, "##### Key claims", person["key_claims"])
     _markdown_items(lines, "## Key moments", brief["moments"])
+    lines.extend(["", _markdown_text(_claims_note(brief))])
     lines.extend(["", "<details><summary>Appendix: sampled frames</summary>",
                   _time_list(brief.get("sampled_frames", [])), "</details>"])
     lines.extend(["", "## People-appearance timeline", "",
@@ -523,6 +555,8 @@ def write_reports(brief: dict, directory: Path, *, timing_start=None) -> None:
     }
     for name, content in outputs.items():
         (directory / name).write_text(content, encoding="utf-8")
+    # The byte-order mark lets Excel open non-English quotes correctly.
+    (directory / "claims.csv").write_text(claims_csv(clean), encoding="utf-8-sig")
     if timing_start is not None:
         now = perf_counter()
         brief["timings"].update(report_writing=now - started, total=now - timing_start)

@@ -17,6 +17,7 @@ from .names import (
     restore_transcript_text, split_caption_faces,
 )
 from .people import build_cards
+from .provenance import media_provenance, utc_now
 from .report import redact_text, timestamp, write_reports
 from .speaker_split import split_mixed_speakers, validate_speaker_clusters
 from .speakers import MERGE_DISTANCE, MIN_SPEAKER_SECONDS, diarize, load_voices, save_voices
@@ -47,6 +48,9 @@ def analyze(source: str, out: Path, model="small", frame_interval=5, scenes=Fals
     with TemporaryDirectory(prefix="vib-") as temporary:
         work = Path(temporary)
         media, metadata = fetch(source, work, max_height, source_url=source_url)
+        downloaded = http_url(source)
+        provenance = media_provenance(media, url=source if downloaded else None,
+                                      collected_at=utc_now() if downloaded else None)
         if source_url is not None:
             metadata["post_title"] = None
         if title is not None:
@@ -119,7 +123,7 @@ def analyze(source: str, out: Path, model="small", frame_interval=5, scenes=Fals
     cards = build_cards(transcript, speaker_rows, links, people)
     mark("linking")
     brief = {
-        "source": metadata, "duration": duration, "language": language,
+        "source": metadata, "provenance": provenance, "duration": duration, "language": language,
         "language_probability": probability,
         **getattr(transcript, "language_metadata", {}),
         "sampled_frames": scene_moments,
@@ -341,6 +345,8 @@ def main(argv=None) -> int:
     command.add_argument("--summarizer", choices=("offline", "codex", "llm"), default="offline")
     command.add_argument("--summary-timeout", type=positive_interval, metavar="SECONDS",
                          help="total Codex summary budget (default: VIB_CODEX_TIMEOUT or 420)")
+    demo = commands.add_parser("demo", help="run the offline demo on a generated fictional clip")
+    demo.add_argument("--out", type=Path, default=Path("runs/demo"), help="output directory (default runs/demo)")
     replay = commands.add_parser("relink", help="rebuild links and reports from saved observations")
     replay.add_argument("out", type=Path, metavar="outdir")
     replay.add_argument("--link-threshold", type=link_confidence, default=0.5)
@@ -349,6 +355,10 @@ def main(argv=None) -> int:
     try:
         if args.command == "relink":
             brief = relink(args.out, args.link_threshold, media=args.media)
+        elif args.command == "demo":
+            from .demo import run_demo
+
+            brief = run_demo(args.out)
         else:
             brief = analyze(args.source, args.out, args.model, args.frame_interval, args.scenes,
                                 not args.no_faces, not args.no_translate, no_speakers=args.no_speakers,

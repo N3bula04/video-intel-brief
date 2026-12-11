@@ -13,11 +13,28 @@ Give it a **public video URL or a local video file**. It produces a brief:
 - **named people, each with the evidence for the name** (a caption, a self-introduction or the post's own metadata, with a timestamp and quote)
 - links from a voice to a face in the video, only where on-screen timing supports it
 - a **summary brief**: topic, overview, timestamped key points and entities
+- a **claims-to-verify worksheet** (`claims.csv`): each notable claim with its time,
+  speaker, why it was flagged, a suggested first check and an "unverified" status
+- a **provenance record**: the file's SHA-256 and size, where it came from, when it was
+  collected and analysed (UTC), and the container and stream metadata the file reports
 
-Open `brief.html` in a browser; `brief.json` and `brief.md` are also written.
+Open `brief.html` in a browser; `brief.json`, `brief.md` and `claims.csv` are also written.
 
 **See what a brief looks like:** [fictional sample brief](https://n3bula04.github.io/samples/video-intel-brief-sample.html)
 (a made-up reporter on a generated clip, so no real person appears).
+
+**Try it in a minute, offline:** after the core install (`python -m pip install -e .`,
+plus FFmpeg), run
+
+```bash
+vib demo            # writes runs/demo/brief.html
+```
+
+The demo builds a short clip with two fictional speakers, then runs the real
+pipeline on it with a scripted speech model and a scripted voice model, so nothing
+is downloaded. Speaker clustering, names from self-introductions, the summary and
+the reports are the same code a real run uses. Face and caption steps are skipped
+because the clip has no faces or captions.
 
 ## Measured results & limits
 
@@ -39,7 +56,14 @@ benchmarks. The pattern matters more than the numbers:
 - **Works best** on English news and interview videos that show a name caption bar.
   It names who it can see evidence for, and stays quiet otherwise.
 - **Weak on** podcasts and talk shows without captions (recall was 0% on the ones I
-  tried), names written in Chinese or other Han-script text, and vertical short-form video.
+  tried) and vertical short-form video.
+- **Chinese caption names are new and not yet measured.** Name cards in simplified or
+  traditional Chinese are read when the name is two to four characters starting with a
+  common family name (陈美玲, 欧阳娜娜), or a transliterated name joined by a middle dot
+  (约翰·史密斯). Lines with titles or organisation words (记者, 部长, 政府) are treated as
+  roles, not names. It was checked on generated clips only, not on real broadcasts, and
+  the held-out numbers above do not cover it. Names are not cross-checked against the
+  transcript, and Japanese or Korean names are not supported.
 - Low recall is by design: if there is no on-screen or spoken evidence for a name, it
   leaves the person unnamed rather than guess.
 - Voice-to-face links are heuristics. A link supported only by caption timing is shown as "possible".
@@ -179,7 +203,24 @@ confidence and evidence, or shows “unlinked.” The brief also includes key
 moments from key points, questions, and claims, a collapsed sampled-frames
 appendix, the appearance timeline, grouped entities, and a transcript with
 speaker labels. `brief.json` contains structured data and `brief.md` is a
-text-friendly version. Sample JPEGs for retained face groups are in `faces/`.
+text-friendly version.
+
+`claims.csv` is a verification worksheet. Each notable claim a speaker made gets a
+row with its ID, time, speaker (and name, where the evidence supports one), the exact
+quote, why it was flagged (a figure, a date, a first-hand account, an opinion or an
+absolute statement), a suggested first check, and the source URL and file hash. Every
+row starts as `unverified`, with empty `verified_by` and `analyst_notes` columns to
+fill in. Quotes that start like a spreadsheet formula are prefixed with `'` so they
+open as text.
+
+A **Provenance** section sits under the title. It records the SHA-256 and size of
+the exact file analysed, whether it was downloaded or supplied locally, the
+collection time for downloads and the analysis time (both UTC), the tool version,
+and the container and stream metadata from `ffprobe`. Container dates and encoder
+tags are shown as what the file claims, since any software can write or edit them.
+Only the file name is kept, never its local folder, and location tags are left out.
+A re-encoded copy of the same video hashes differently, so the hash proves which
+file you analysed, not which video. Sample JPEGs for retained face groups are in `faces/`.
 Use a fresh output directory for each analysis to keep outputs from different
 runs separate. Keep run outputs in ignored directories such as `runs/clip`.
 

@@ -57,6 +57,59 @@ DEMONYMS = set(
 )
 
 
+# Chinese names on captions: usually two to four Han characters with no spaces,
+# starting with a family name. Requiring a known family name keeps ordinary
+# words and place names out. Transliterated foreign names join their parts with
+# a middle dot (约翰·史密斯) and do not need a known family name.
+HAN = "\u3400-\u4dbf\u4e00-\u9fff"
+HAN_TEXT = re.compile(f"[{HAN}]")
+HAN_DOTS = "·•・‧"
+HAN_DOTTED = re.compile(f"[{HAN}]{{1,6}}(?:[{HAN_DOTS}][{HAN}]{{1,6}}){{1,2}}")
+HAN_SURNAMES = set(
+    "王李张張刘劉陈陳杨楊黄黃赵趙吴吳周徐孙孫马馬朱胡郭何高林罗羅郑鄭梁谢謝宋唐许許韩韓冯馮邓鄧曹彭"
+    "曾萧蕭田董袁潘蒋蔣蔡余餘杜叶葉程苏蘇魏吕呂丁任沈姚卢盧姜崔钟鍾谭譚陆陸汪范金石廖贾賈夏韦韋"
+    "付方白邹鄒孟熊秦邱江尹薛闫閆段雷侯龙龍史陶黎贺賀顾顧毛郝龚龔邵万萬钱錢严嚴覃武戴莫孔向汤湯"
+    "常温溫康施文牛樊葛邢安齐齊易乔喬伍庞龐颜顏倪庄莊聂聶章鲁魯岳翟殷詹申欧歐耿关關兰蘭焦俞左柳"
+    "甘祝包宁寧尚符舒阮柯纪紀梅童凌毕畢单單季裴霍涂塗成苗谷盛曲翁冉骆駱蓝藍路游辛靳管柴蒙鲍鮑华華"
+    "喻祁蒲房滕屈饶饒解牟艾尤阳陽时時穆农農司卓古吉缪繆简簡车車项項连連芦蘆麦麥褚娄婁窦竇戚岑景党黨"
+    "宫宮费費卜冷晏席卫衛米柏宗瞿桂全佟应應臧闵閔苟邬鄔边邊卞姬师師和仇栾欒隋商刁沙荣榮巫寇桑郎甄丛叢"
+    "仲虞敖巩鞏明佘池查麻苑迟遲邝鄺官封谈談匡鞠惠荆荊乐樂冀郁胥南班储儲原栗燕楚鄢劳勞谌諶奚皮粟冼蔺藺"
+    "楼樓盘盤满滿闻聞位厉厲伊仝区區郜海阚闞花权權强強帅帥屠豆朴盖蓋练練廉禹井祖漆巴丰丰支卿国國狄平计計"
+    "索宣晋晉相初门門云雲容敬来來扈晁芮都普阙闕浦戈伏鹿薄邸雍辜羊阿乌烏母裘亓修邰赫杭况況那宿鲜鮮印逯隆茹"
+    "诸諸战戰慕危玉银銀亢嵇公哈湛宾賓戎勾茅利於呼居揭干但尉冶斯元束檀衣信展阴陰昝智幸奉植衡富尧堯闫"
+)
+HAN_COMPOUND_SURNAMES = {
+    "欧阳", "歐陽", "司马", "司馬", "诸葛", "諸葛", "上官", "东方", "東方", "皇甫", "尉迟", "尉遲",
+    "公孙", "公孫", "慕容", "长孙", "長孫", "夏侯", "轩辕", "軒轅", "令狐", "宇文", "司徒", "端木",
+    "澹台", "澹臺", "申屠", "呼延", "西门", "西門",
+}
+# Words that make a short Han line a title, an organisation or a label, not a name.
+HAN_NON_NAME = re.compile(
+    "记者|記者|主持|主播|评论|評論|部长|部長|总统|總統|主席|发言人|發言人|教授|博士|先生|女士|小姐|"
+    "局长|局長|院长|院長|市长|市長|总理|總理|委员|委員|经理|經理|主任|校长|校長|议员|議員|大使|将军|將軍|"
+    "司令|总裁|總裁|董事|代表|专家|專家|学者|學者|医生|醫生|律师|律師|老师|老師|同学|同學|警官|官员|官員|"
+    "新闻|新聞|报道|報道|直播|现场|現場|中国|中國|台湾|臺灣|台灣|香港|新加坡|政府|公司|集团|集團|大学|大學"
+)
+
+
+def _han_compact(text):
+    """Remove spaces OCR puts between Han characters (王 小 明 -> 王小明)."""
+    return re.sub(f"(?<=[{HAN}{HAN_DOTS}])\\s+(?=[{HAN}{HAN_DOTS}])", "", text.strip())
+
+
+def _han_caption_name(text):
+    text = _han_compact(text)
+    if HAN_NON_NAME.search(text):
+        return False
+    if HAN_DOTTED.fullmatch(text):
+        return True
+    if not re.fullmatch(f"[{HAN}]{{2,4}}", text):
+        return False
+    if text[:2] in HAN_COMPOUND_SURNAMES:
+        return len(text) >= 3
+    return text[0] in HAN_SURNAMES
+
+
 def _without_honorific(name):
     return HONORIFICS.sub("", name, count=1)
 
@@ -353,6 +406,8 @@ def _role_token(word):
 
 
 def _caption_name(text, *, allow_short=False):
+    if HAN_TEXT.search(text):
+        return _han_caption_name(text)
     text = _without_honorific(text)
     words = text.split()
     return (2 <= len(words) <= 4 and NAME.fullmatch(text)
@@ -654,7 +709,8 @@ def _recovery_stamps(hits, selected, limit=48):
 
 
 def _correct_caption_name(name, rows, vocabulary):
-    if vocabulary is None or any(roles for _, _, roles in rows):
+    # The transcript vocabulary is English, so it cannot correct a Han-script name.
+    if vocabulary is None or any(roles for _, _, roles in rows) or HAN_TEXT.search(name):
         return name, []
     prefix = HONORIFICS.match(name)
     start = prefix.end() if prefix else 0
@@ -804,8 +860,9 @@ def _caption_names(hits, targets, roles, duration=0, vocabulary=None, role_evide
             raw = hit["text"]
             hit = {**hit, "text": raw.strip()[prefix.end():], "raw_text": raw, "credit": "Reporter"}
             inline_roles[id(hit)] = [{**hit, "text": "Reporter", "role_marked": True}]
-        fields = re.split(r"\s*[|·]\s*", hit["text"], maxsplit=1)
-        if len(fields) == 2 and _caption_name(fields[0], allow_short=True) and _role_line(fields[1], marked=True):
+        fields = re.split(r"\s*[|·｜]\s*", hit["text"], maxsplit=1)
+        if (len(fields) == 2 and not HAN_DOTTED.fullmatch(_han_compact(hit["text"]))
+                and _caption_name(fields[0], allow_short=True) and _role_line(fields[1], marked=True)):
             hit = {**hit, "text": fields[0], "raw_text": hit["text"]}
             inline_roles[id(hit)] = [{**hit, "text": fields[1], "role_marked": True}]
         frames[hit["timestamp"]].append(hit)
@@ -839,6 +896,8 @@ def _caption_names(hits, targets, roles, duration=0, vocabulary=None, role_evide
             if _bounds(hit) in role_boxes and not (HONORIFICS.match(hit["text"]) or id(hit) in inline_roles):
                 continue
             name = " ".join(hit["text"].split())
+            if HAN_TEXT.search(name):
+                name = _han_compact(name)
             if not hit.get("lower_third") or not _caption_name(name, allow_short=True):
                 continue
             box = _bounds(hit)
