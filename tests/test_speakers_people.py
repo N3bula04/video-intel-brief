@@ -270,7 +270,7 @@ def test_english_entities_role_claims_about_and_cards(monkeypatch):
     assert guest["main_points"][0]["start"] == 2 and not asker["claims"]
     assert guest["entities"]["Dates"] == ["Monday"] and not guest["entities"]["Places"]
     summary = summarize(spans, 3)
-    assert "transit" in summary["topic"] and "3 speakers" in summary["about"]
+    assert "Transit Board" in summary["topic"] and "3 speakers" in summary["about"]
     assert summary["entities"] == {"People-names": ["Rell"], "Places": ["Valdrel"],
                                    "Organisations": ["Transit Board"], "Dates": ["Monday"], "Other": ["40%"]}
 

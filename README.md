@@ -16,6 +16,9 @@ Give it a **public video URL or a local video file**. It produces a brief:
 
 Open `brief.html` in a browser; `brief.json` and `brief.md` are also written.
 
+**See what a brief looks like:** [fictional sample brief](https://n3bula04.github.io/samples/video-intel-brief-sample.html)
+(a made-up reporter on a generated clip, so no real person appears).
+
 ## Measured results & limits
 
 I tested on public videos that were labelled by hand before I changed any code
@@ -81,9 +84,17 @@ python -m spacy download en_core_web_sm
 ```
 
 On Debian or Ubuntu, `sudo apt install ffmpeg python3-venv` first. On Windows,
-`winget install --id Gyan.FFmpeg -e`. The core install (`python -m pip install -e .`)
-works without the extras but skips speaker analysis and name captions. The first run
-downloads speech and face models.
+`winget install --id Gyan.FFmpeg -e`.
+
+The extras are optional: `ocr` reads on-screen name captions, `speakers` separates
+voices, and `nlp` (with the spaCy model) groups entities. The core install
+(`python -m pip install -e .`) still works; the brief notes what was skipped, and a
+local heuristic picks out dates and capitalised phrases without spaCy.
+
+The first run downloads its models: the Whisper speech model from Hugging Face, the
+face models from OpenCV Zoo, and the voice model from SpeechBrain on Hugging Face.
+If a download fails, the error names the model. To work offline, see
+[Options and models](#options-and-models).
 
 ## Run
 
@@ -100,60 +111,41 @@ vib analyze 'https://example.com/public-video.mp4' --out runs/public --scenes --
 Use a fresh `--out` directory for each run. Replace the example URL with a public
 video you have permission to analyse.
 
-### Optional speaker and language analysis
-
-In the same environment, install the extras (`ocr` is what reads on-screen name captions) and the English spaCy model:
-
-```bash
-python -m pip install -e '.[speakers,nlp,ocr]'
-python -m spacy download en_core_web_sm
-```
-
-The core install works without the extras. If speaker analysis cannot run,
-the brief includes a status note. If the spaCy model is unavailable, a local
-heuristic extracts dates and filtered capitalized phrases.
-
 ## Options and models
 
-- `--model small` uses faster-whisper on the CPU with int8 computation. You can
-  select a different model or supply a local model directory.
-- `--frame-interval 5` controls periodic keyframes. `--scenes` records the
-  opening frame and histogram changes in the sampled frames appendix.
-- `--face-fps 4` samples faces four times per second for videos with speech,
-  separately from keyframes. Face sampling is capped at 8 fps and 3,600 frames
-  per run. Long videos may use a lower sample rate.
-- `--max-height 480` caps the resolution of URL downloads. Use
-  `--max-height 720` to allow higher-resolution downloads.
-- `--min-detections N` raises the minimum for main face groups above the default floor of five.
-- `--title "Episode title"` sets the brief title for a local file. By default it uses the file stem.
-  Smaller groups appear in a brief-appearances note with counts and times.
-- `--no-faces` skips face analysis and its model downloads. Otherwise YuNet and
-  SFace download from OpenCV Zoo over HTTPS into `~/.cache/vib`. Set
-  `VIB_MODEL_DIR` to use a different directory, such as `models/`. For offline
-  use, place `face_detection_yunet_2023mar.onnx` and
-  `face_recognition_sface_2021dec.onnx` in that directory first.
-- `--no-translate` skips the second Whisper pass for non-English speech. The
-  brief uses source text where English text is unavailable.
-- `--no-speakers` skips diarization. With the speaker extra installed,
-  diarization runs SpeechBrain ECAPA on CPU. The public model requires no
-  access token and caches under `ecapa/` in the model directory.
-  `--max-speakers 6` caps automatic inference. Clusters with less than
-  `--min-speaker-seconds` (default 10) or under 5% of speaking time can merge
-  into the nearest retained voice cluster when cosine distance is below
-  `--merge-distance` (default 0.7). For clusters below both duration and share
-  cutoffs, every window may instead match an individual window from the same
-  established voice cluster within that distance. The brief lists short
-  clusters kept due to distance. `--speakers N` fixes the count when enough windows are available
-  and skips this merge. Speaker labels follow transcript order of first appearance.
-- `--link-threshold 0.5` sets minimum confidence. The linker combines changes
-  in aligned mouth patches with vertical lip-profile contrast. It normalizes
-  activity per face, subtracts nearby reference motion when available, and
-  smooths adjacent observations at dense sampling rates. It compares exclusive
-  turns by the target speaker with exclusive turns by other speakers, or with
-  silence when only one speaker was detected. Links require at least three
-  seconds of speech overlap, comparison samples, a circular-shift significance
-  test, and margins over competing faces and voices. Confidence is an evidence
-  score. The JSON records evidence and reasons for each candidate.
+Run `vib analyze --help` for the full list. The ones you are most likely to need:
+
+| Option | What it does |
+|---|---|
+| `--title "Episode title"` | Sets the brief title for a local file (default: the file name). |
+| `--model small` | Chooses the faster-whisper model (CPU, int8). Pass a local model folder to work offline. |
+| `--no-faces` | Skips face analysis and its model downloads. On-screen captions are still read. |
+| `--no-speakers` | Skips voice separation. |
+| `--speakers N` | Fixes the number of speakers instead of inferring it (`--max-speakers 6` caps the guess). |
+| `--no-translate` | Skips the English translation pass for other languages. |
+| `--max-height 480` | Caps the resolution of URL downloads (use 720 for sharper captions). |
+| `--scenes` | Adds the opening frame and scene changes to the sampled-frames appendix. |
+| `--summarizer offline` | Picks the summary backend (see below). |
+
+**Models offline.** Models cache in `~/.cache/vib`; set `VIB_MODEL_DIR` to use
+another folder such as `models/`. For offline face analysis, put
+`face_detection_yunet_2023mar.onnx` and `face_recognition_sface_2021dec.onnx` there
+first. The voice model caches under `ecapa/` in the same folder and needs no access token.
+
+**Tuning.** These rarely need changing:
+
+- `--frame-interval 5` sets how often keyframes are sampled, in seconds.
+- `--face-fps 4` sets face sampling for videos with speech (capped at 8 fps and
+  3,600 frames per run, and at 2 fps for videos over 10 minutes).
+- `--min-detections N` raises the minimum size of a main face group above the
+  floor of five. Smaller groups are listed as brief appearances.
+- `--min-speaker-seconds 10` and `--merge-distance 0.7` control when a small voice
+  cluster merges into the nearest larger one (clusters under 5% of speaking time
+  are also candidates). The brief lists small clusters it kept.
+- `--link-threshold 0.5` sets the minimum evidence score for a voice-to-face link.
+  The linker compares mouth movement on each face with each speaker's turns and
+  requires at least three seconds of overlap, a significance test and a margin over
+  competing faces and voices. The JSON records the evidence for every candidate.
 
 ### Summary backends
 
@@ -165,7 +157,8 @@ two occurrences of each displayed term in the English transcript.
 Codex CLI. It sends English transcript text, timestamps, anonymous speaker
 and person labels, and link status. Frames, face crops, patches, landmarks,
 and embeddings stay local. Set `VIB_CODEX_BIN` to override the executable.
-Video Intel Brief looks for `codex` on your PATH by default. Set `VIB_CODEX_TIMEOUT` to change the default 180-second timeout.
+Video Intel Brief looks for `codex` on your PATH by default. Set `VIB_CODEX_TIMEOUT`, or pass
+`--summary-timeout`, to change the default 420-second budget.
 Reports label Codex assessments as AI-generated and record the backend and
 elapsed time in JSON. If the call or response validation fails, the report
 records a note and uses the offline summary.

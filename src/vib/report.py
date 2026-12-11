@@ -396,7 +396,8 @@ def render_html(brief: dict, directory: Path) -> str:
 
 
 def _markdown_text(value) -> str:
-    text = _html_text(value).replace("\n", " ").replace("\r", " ")
+    # Keep quotes literal: an entity such as &#x27; would have its # escaped below.
+    text = (escape(str(value), quote=False) if value is not None else "—").replace("\n", " ").replace("\r", " ")
     return re.sub(r"([\\`*_{}\[\]()#+.!|~:\-])", r"\\\1", text)
 
 
