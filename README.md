@@ -23,6 +23,8 @@ Give it a **public video URL or a local video file**. It produces a brief:
   such as OpenCTI or MISP
 - a **claims-to-verify worksheet** (`claims.csv`): each notable claim with its time,
   speaker, why it was flagged, a suggested first check and an "unverified" status
+- a **batch mode** (`vib batch`) that briefs a folder of videos and indexes every name,
+  organisation and place across them
 - a **provenance record**: the file's SHA-256 and size, where it came from, when it was
   collected and analysed (UTC), and the container and stream metadata the file reports
 
@@ -149,6 +151,26 @@ vib analyze 'https://example.com/public-video.mp4' --out runs/public --scenes --
 
 # then open runs/clip/brief.html in a browser
 ```
+
+### A folder of videos
+
+```bash
+vib batch ./videos --out runs/batch            # add --recursive for subfolders
+# then open runs/batch/index.html
+```
+
+Each video gets its own brief in `runs/batch/<video-name>/`, with the same options as
+`vib analyze`. If one video fails, it is recorded and the rest carry on. Running the same
+command again skips videos whose brief already exists for the same file (checked by
+SHA-256), so an interrupted batch finishes where it stopped; `--redo` analyses everything again.
+
+The batch writes one index across all the videos: `index.html`, `index.json`, `names.csv`
+(one row per name per video, with the time, speaker, role and evidence) and `entities.csv`
+(organisations and places). People named in more than one video are listed first. Names
+are matched by exact spelling, ignoring case, so two spellings of one name stay separate
+and different people who share a name are merged: check the evidence in each brief before
+treating a match as the same person. The index names real people when the videos do, so
+keep it private like the rest of the run output.
 
 Use a fresh `--out` directory for each run. Replace the example URL with a public
 video you have permission to analyse.
