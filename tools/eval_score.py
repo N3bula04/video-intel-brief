@@ -1,7 +1,8 @@
 """Score local vib analyze reports against labeled videos.
 
-P uses people_seen[].name (the gallery, falling back to people[].name) and
-cards[].name (speaker headings). C uses names[] whose status is not "assigned"
+P uses people_seen[].name (the gallery, falling back to people[].name),
+cards[].name (speaker headings) and named_on_screen[].name (caption name cards
+not matched to a face or voice). C uses names[] whose status is not "assigned"
 (the candidate section) and cards[].names[] (the evidence printed on cards),
 excluding P. Raw speakers, hidden assignments, and free text are not scored
 as name predictions. Gallery and card roles come from their displayed role
@@ -198,6 +199,8 @@ def score_video(video, labels_dir, runs_dir, frontal_scorer):
     displayed_rows = [(row, row.get("role") or identity_role(row.get("caption_role", [])))
                       for row in gallery]
     displayed_rows.extend((row, row.get("role")) for row in cards)
+    # Names from caption cards that were not matched to a face or voice are shown too.
+    displayed_rows.extend((row, row.get("role")) for row in brief.get("named_on_screen", []))
     for row, role in displayed_rows:
         name = row.get("name")
         key = normalize_name(name) if name else ""
