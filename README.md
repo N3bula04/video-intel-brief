@@ -19,6 +19,19 @@ Open `brief.html` in a browser; `brief.json` and `brief.md` are also written.
 **See what a brief looks like:** [fictional sample brief](https://n3bula04.github.io/samples/video-intel-brief-sample.html)
 (a made-up reporter on a generated clip, so no real person appears).
 
+**Try it in a minute, offline:** after the core install (`python -m pip install -e .`,
+plus FFmpeg), run
+
+```bash
+vib demo            # writes runs/demo/brief.html
+```
+
+The demo builds a short clip with two fictional speakers, then runs the real
+pipeline on it with a scripted speech model and a scripted voice model, so nothing
+is downloaded. Speaker clustering, names from self-introductions, the summary and
+the reports are the same code a real run uses. Face and caption steps are skipped
+because the clip has no faces or captions.
+
 ## Measured results & limits
 
 I tested on public videos that were labelled by hand before I changed any code
