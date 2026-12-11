@@ -8,6 +8,7 @@ from pathlib import Path
 from time import perf_counter
 from statistics import median
 
+from .claims import claim_rows, claims_csv
 from .codex_summary import ASSESSMENT
 from .fetch import http_url
 from .names import _caption_agrees
@@ -309,6 +310,15 @@ def _language_details(brief):
     return details
 
 
+def _claims_note(brief):
+    count = len(claim_rows(brief))
+    if not count:
+        return "No speaker claims were flagged, so claims.csv has headers only."
+    noun = "claim" if count == 1 else "claims"
+    return (f"{count} speaker {noun} exported to claims.csv as unverified, each with a suggested "
+            "first check. Treat them as leads to verify, not as findings.")
+
+
 def render_html(brief: dict, directory: Path) -> str:
     source = brief["source"]
     summary = brief["summary"]
@@ -396,6 +406,7 @@ def render_html(brief: dict, directory: Path) -> str:
 {card_html or "<p>No speaker cards available.</p>"}
 {(ai_label + ai_people) if ai_people else ""}</section>
 <section><h2>Key moments</h2>{_time_list(brief["moments"])}
+<p>{_html_text(_claims_note(brief))}</p>
 <details><summary>Appendix: sampled frames</summary>{appendix}</details></section>
 <section><h2>People-appearance timeline</h2>
 <p>Faces are grouped anonymously by visual similarity within this run.</p>
@@ -509,6 +520,7 @@ def render_markdown(brief: dict) -> str:
                       _markdown_text(person["summary"]), "", _markdown_text(person["stance"])])
         _markdown_items(lines, "##### Key claims", person["key_claims"])
     _markdown_items(lines, "## Key moments", brief["moments"])
+    lines.extend(["", _markdown_text(_claims_note(brief))])
     lines.extend(["", "<details><summary>Appendix: sampled frames</summary>",
                   _time_list(brief.get("sampled_frames", [])), "</details>"])
     lines.extend(["", "## People-appearance timeline", "",
@@ -543,6 +555,8 @@ def write_reports(brief: dict, directory: Path, *, timing_start=None) -> None:
     }
     for name, content in outputs.items():
         (directory / name).write_text(content, encoding="utf-8")
+    # The byte-order mark lets Excel open non-English quotes correctly.
+    (directory / "claims.csv").write_text(claims_csv(clean), encoding="utf-8-sig")
     if timing_start is not None:
         now = perf_counter()
         brief["timings"].update(report_writing=now - started, total=now - timing_start)

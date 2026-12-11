@@ -13,10 +13,12 @@ Give it a **public video URL or a local video file**. It produces a brief:
 - **named people, each with the evidence for the name** (a caption, a self-introduction or the post's own metadata, with a timestamp and quote)
 - links from a voice to a face in the video, only where on-screen timing supports it
 - a **summary brief**: topic, overview, timestamped key points and entities
+- a **claims-to-verify worksheet** (`claims.csv`): each notable claim with its time,
+  speaker, why it was flagged, a suggested first check and an "unverified" status
 - a **provenance record**: the file's SHA-256 and size, where it came from, when it was
   collected and analysed (UTC), and the container and stream metadata the file reports
 
-Open `brief.html` in a browser; `brief.json` and `brief.md` are also written.
+Open `brief.html` in a browser; `brief.json`, `brief.md` and `claims.csv` are also written.
 
 **See what a brief looks like:** [fictional sample brief](https://n3bula04.github.io/samples/video-intel-brief-sample.html)
 (a made-up reporter on a generated clip, so no real person appears).
@@ -195,6 +197,14 @@ moments from key points, questions, and claims, a collapsed sampled-frames
 appendix, the appearance timeline, grouped entities, and a transcript with
 speaker labels. `brief.json` contains structured data and `brief.md` is a
 text-friendly version.
+
+`claims.csv` is a verification worksheet. Each notable claim a speaker made gets a
+row with its ID, time, speaker (and name, where the evidence supports one), the exact
+quote, why it was flagged (a figure, a date, a first-hand account, an opinion or an
+absolute statement), a suggested first check, and the source URL and file hash. Every
+row starts as `unverified`, with empty `verified_by` and `analyst_notes` columns to
+fill in. Quotes that start like a spreadsheet formula are prefixed with `'` so they
+open as text.
 
 A **Provenance** section sits under the title. It records the SHA-256 and size of
 the exact file analysed, whether it was downloaded or supplied locally, the
