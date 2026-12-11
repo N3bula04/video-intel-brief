@@ -63,7 +63,31 @@ and then left alone. On a held-out set of **6 videos the code had never seen**:
 | Voice-to-face link coverage | 30.8% |
 
 The sample is small (six videos), so treat these as rough indications, not
-benchmarks. The pattern matters more than the numbers:
+benchmarks.
+
+**Second round: names from caption cards.** The 12 first-round videos then became the
+development set, and 10 new videos were labelled. Eight of them were held out, using the
+selection rule recorded in the test set's manifest. I changed the code using only the
+14 development videos, then scored the 8 held-out videos once:
+
+| Measure | Dev before | Dev after | Held-out before | Held-out after |
+|---|---|---|---|---|
+| Name precision | 88% (22/25) | 91% (31/34) | 100% (9/9) | 100% (10/10) |
+| Name recall | 51% (22/43) | 72% (31/43) | 36% (9/25) | 36% (9/25) |
+
+- These numbers re-read the saved on-screen text of earlier runs with
+  `tools/replay_names.py`. They are not new full runs, so treat them as an estimate.
+- The development gain comes from name cards that were read but never matched to a face.
+  They are now listed as **Named on screen only**. On the held-out videos this found no
+  new person, only a second spelling of a person already found.
+- Recall is still far from 80% on unseen video. In the saved runs, only 13 of the 25
+  held-out people (52%) have their name anywhere in the text that was read or
+  transcribed, so 52% is the most this step could reach without reading the videos
+  again. Ten of the 16 misses are in three vertical videos where OCR never read the
+  name cards. Two more were read, but each shared its card with a second name, and the
+  caption reader does not trust crowded cards.
+
+The pattern matters more than the numbers:
 
 - **Works best** on English news and interview videos that show a name caption bar.
   It names who it can see evidence for, and stays quiet otherwise.
@@ -276,6 +300,14 @@ does, so keep it private like the rest of the run output. To rebuild `intel.json
 vib export runs/clip
 ```
 
+**Named on screen only.** A caption card can name someone whom the tool cannot match to
+a face or a voice, for example when the card appears over another shot. Such names are
+listed under the People seen section, with their role line and the time of the card,
+and marked "caption card only" in the who list, `stix.json` and the batch index. A name
+is listed only when the caption reader trusted it as a name card, it was read in at
+least two frames, it stayed on screen for 15 seconds or less at a time, and it was not
+in the last tenth of the video, where closing credits usually appear.
+
 `claims.csv` is a verification worksheet. Each notable claim a speaker made gets a
 row with its ID, time, speaker (and name, where the evidence supports one), the exact
 quote, why it was flagged (a figure, a date, a first-hand account, an opinion or an
@@ -341,8 +373,17 @@ people's data is in this repository.
 
 ```bash
 python -m pip install -r requirements-dev.txt -e .
-python -m pyflakes src tests
+python -m pyflakes src tests tools
 python -m pytest -q
 ```
+
+To score saved runs against your own labelled videos (kept out of this repository):
+
+```bash
+python tools/replay_names.py --runs runs/eval --out runs/eval-replayed   # optional, no models needed
+python tools/eval_score.py --videos videos.json --labels labels --runs runs/eval-replayed --split dev --out results/dev
+```
+
+Tune on `--split dev` only and score `--split heldout` once at the end.
 
 MIT licensed · [N3bula04](https://github.com/N3bula04)
