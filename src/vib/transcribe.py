@@ -82,7 +82,14 @@ def transcribe(wav: Path, model_name="small", translate=True, model_factory=None
 
         model_factory = WhisperModel
         speech_timestamps = get_speech_timestamps
-    model = model_factory(model_name, device="cpu", compute_type="int8")
+    try:
+        model = model_factory(model_name, device="cpu", compute_type="int8")
+    except Exception as exc:
+        raise RuntimeError(
+            f"Could not load the Whisper speech model '{model_name}': {exc}. "
+            "Named models download from Hugging Face on first use, so check your connection, "
+            "or pass --model with the path to a local faster-whisper model folder."
+        ) from exc
 
     def segments(task):
         spans, _ = model.transcribe(audio, task=task, language=language)

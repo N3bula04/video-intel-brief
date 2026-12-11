@@ -1,4 +1,5 @@
 """Attach names from local text evidence and within-video timing."""
+import math
 import re
 from collections import defaultdict
 from difflib import SequenceMatcher
@@ -265,15 +266,23 @@ def _same_crop(first, second):
     return diff.mean() < 1.5 and tiles.mean(axis=(1, 3)).max() < 3
 
 
-def read_captions(media, detections, *, observations=()):
+CAPTION_SPACING = 2.5
+
+
+def read_captions(media, detections, *, observations=(), duration=None):
     stamps = sorted({row.stamp for row in observations}
                     | {row.stamp for rows in detections.values() for row in rows})
-    if not stamps:
-        return [], "OCR skipped (no sampled visual observations)"
+    # Without face samples (no faces found, or --no-faces), read captions on a
+    # fixed schedule so on-screen names are still found.
+    scheduled = not stamps
+    if scheduled:
+        if not duration or not math.isfinite(duration) or duration <= 0:
+            return [], "OCR skipped (no sampled visual observations)"
+        stamps = [index * CAPTION_SPACING for index in range(math.ceil(duration / CAPTION_SPACING))]
     selected = set()
     last = float("-inf")
     for stamp in stamps:
-        if stamp - last >= 2.5:
+        if stamp - last >= CAPTION_SPACING:
             selected.add(stamp)
             last = stamp
     hits, cache = [], []
@@ -306,7 +315,10 @@ def read_captions(media, detections, *, observations=()):
         return hits, "OCR unavailable (0 calls)"
     status = "OCR complete"
     try:
-        scan(engine, keyframes(media, selected=selected))
+        if scheduled:
+            scan(engine, keyframes(media, selected=selected, nearest=True))
+        else:
+            scan(engine, keyframes(media, selected=selected))
         nearby = _recovery_stamps(hits, selected)
         if nearby:
             scan(_ocr_engine(recovery=True), keyframes(media, selected=nearby, nearest=True), full_size=True)

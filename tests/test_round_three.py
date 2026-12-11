@@ -195,7 +195,7 @@ def test_topic_fallback_and_height(monkeypatch):
     assert topic_line([{"text": "Veldrin Station expanded rail service."}]) == "Topic unavailable"
     assert topic_line([
         {"text": "Veldrin Station expanded rail service. Veldrin Station opens Monday."},
-    ]) == "veldrin station"
+    ]) == "Veldrin Station"
     selector = download_options(Path("."), 720)["format"]
     assert "[height<=720]" in selector and "[width<=720]" in selector
 

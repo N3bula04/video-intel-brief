@@ -4,7 +4,7 @@ import os
 import re
 import urllib.request
 
-from collections import Counter
+from collections import Counter, defaultdict
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 
@@ -158,15 +158,30 @@ TOPIC_WORD = re.compile(r"[^\W\d_]+")
 def topic_line(sentences):
     text = "\n".join(sentence["text"] for sentence in sentences)
     counts = Counter()
+    # Original spellings of each phrase, split by whether the phrase opened the
+    # sentence, so names keep their capitals and ordinary words do not.
+    spellings = defaultdict(lambda: (Counter(), Counter()))
     for sentence in sentences:
         # Count contiguous occurrences within a sentence, including repeated
         # occurrences on the same line. Punctuation breaks a phrase.
-        for run in re.split(r"[^\w\s]+|[\d_]+", sentence["text"].casefold()):
-            words = TOPIC_WORD.findall(run)
+        for position, run in enumerate(re.split(r"[^\w\s]+|[\d_]+", sentence["text"])):
+            original = TOPIC_WORD.findall(run)
+            words = [word.casefold() for word in original]
             for index, word in enumerate(words):
                 if word not in TOPIC_STOP:
-                    counts.update(tuple(words[index:end]) for end in range(index + 1, min(len(words), index + 6) + 1)
-                                  if words[end - 1] not in TOPIC_STOP)
+                    for end in range(index + 1, min(len(words), index + 6) + 1):
+                        if words[end - 1] not in TOPIC_STOP:
+                            phrase = tuple(words[index:end])
+                            counts[phrase] += 1
+                            opening = position == 0 and index == 0
+                            spellings[phrase][opening][" ".join(original[index:end])] += 1
+
+    def spelled(phrase):
+        inside, opening = spellings.get(phrase, (Counter(), Counter()))
+        forms = inside or opening
+        if not forms:
+            return " ".join(phrase)
+        return max(forms, key=lambda form: (forms[form], form == form.lower()))
 
     candidates = {}
 
@@ -208,7 +223,7 @@ def topic_line(sentences):
             continue
         words = set(phrase)
         if not any(words <= other or other <= words for _, other in selected):
-            selected.append((" ".join(phrase), words))
+            selected.append((spelled(phrase), words))
         if len(selected) == 3:
             break
     return " · ".join(phrase for phrase, _ in selected) or "Topic unavailable"

@@ -86,7 +86,7 @@ def analyze(source: str, out: Path, model="small", frame_interval=5, scenes=Fals
         archive = out / "observations.npz"
         observations = load_observations(archive)[0] if archive.is_file() else []
         if not no_names:
-            ocr_hits, ocr_status = read_captions(media, detections, observations=observations)
+            ocr_hits, ocr_status = read_captions(media, detections, observations=observations, duration=duration)
         mark("ocr")
         face_splits = split_caption_faces(ocr_hits, observations, detections, people, duration, out / "faces")
     events, intros, signoffs = caption_link_evidence(
