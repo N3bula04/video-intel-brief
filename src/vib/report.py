@@ -14,7 +14,10 @@ from .fetch import http_url
 from .names import _caption_agrees
 from .people import ASSESSMENT_HEADING, identity_role, merge_linked_identities
 from .provenance import NOTE as PROVENANCE_NOTE, provenance_rows
+from .transcribe import MACHINE_TRANSLATION, language_name
 
+TRANSLATION_NOTE = ("English for lines in other languages is Whisper's machine translation. "
+                    "Have a fluent reader check any line you rely on.")
 GALLERY_NOTE = "Faces are grouped by visual similarity within this video. Names come from text evidence."
 
 CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
@@ -310,6 +313,23 @@ def _language_details(brief):
     return details
 
 
+def language_mix_text(brief):
+    """One line on the languages heard, or None for a single-language video."""
+    mix = brief.get("language_mix") or []
+    if len(mix) < 2:
+        return None
+    parts = ", ".join(f'{row["name"]} {row["share"]:.0%}' for row in mix)
+    return f"Languages heard: {parts} (each line of 2 seconds or more checked on its own)"
+
+
+def _translated(brief) -> bool:
+    return any(row.get("english_source") == MACHINE_TRANSLATION for row in brief["transcript"])
+
+
+def _line_language(row) -> str:
+    return language_name(row["language"]) if row.get("language") else ""
+
+
 def _claims_note(brief):
     count = len(claim_rows(brief))
     if not count:
@@ -331,13 +351,18 @@ def render_html(brief: dict, directory: Path) -> str:
     )
     rows = "".join(
         f'<tr><td><time>{timestamp(span["start"])}</time> – {timestamp(span["end"])}</td>'
-        f'<td>{_html_text(span.get("speaker"))}</td><td>{_html_text(span["text"])}</td><td>{_html_text(span["english"])}</td></tr>'
+        f'<td>{_html_text(span.get("speaker"))}</td><td>{_html_text(_line_language(span))}</td>'
+        f'<td>{_html_text(span["text"])}</td><td>{_html_text(span["english"])}</td></tr>'
         for span in brief["transcript"]
     )
     transcript = (
-        '<table><thead><tr><th>Time</th><th>Speaker</th><th>Original</th><th>English</th></tr></thead>'
+        '<table><thead><tr><th>Time</th><th>Speaker</th><th>Language</th><th>Original</th><th>English</th></tr></thead>'
         f'<tbody>{rows}</tbody></table>' if rows else '<p>No speech transcript available.</p>'
     )
+    if _translated(brief):
+        transcript = f"<p>{_html_text(TRANSLATION_NOTE)}</p>{transcript}"
+    mix = language_mix_text(brief)
+    mix_html = f"<p>{_html_text(mix)}</p>" if mix else ""
     people = "".join(_timeline(person, brief["duration"], directory) for person in brief["people"])
     note = f'<p>{_html_text(summary["note"])}</p>' if summary["note"] else ""
     cards = brief.get("cards", [])
@@ -389,7 +414,7 @@ def render_html(brief: dict, directory: Path) -> str:
 <p>Source: {_source_link(source["url"])} · Uploader: {_html_text(source["uploader"])}
  · License: {_html_text(source["license"])}</p>
 <p>Language: {_html_text(brief["language"])}{confidence}{language_details}
- · Duration: {timestamp(brief["duration"])}</p></header>
+ · Duration: {timestamp(brief["duration"])}</p>{mix_html}</header>
 {provenance_html}
 <section><h2>Topic: {_html_text(brief.get("topic", summary.get("topic")))}</h2>{ai_label}
 <h3>What this video is about</h3><p>{_html_text(brief.get("about", summary.get("about")))}</p>
@@ -458,6 +483,8 @@ def render_markdown(brief: dict) -> str:
         f'Language: {_markdown_text(brief["language"])}',
         *([f'Language confidence: {probability:.0%}'] if probability is not None else []),
         *(f"{label}: {_markdown_text(value)}" for label, value in details),
+        *([f'Languages heard: {_markdown_text(language_mix_text(brief).removeprefix("Languages heard: "))}']
+          if language_mix_text(brief) else []),
         f'Duration: {timestamp(brief["duration"])}', "",
         *_markdown_provenance(brief.get("provenance")),
         f'## Topic: {_markdown_text(brief.get("topic", summary.get("topic")))}', "",
@@ -535,11 +562,13 @@ def render_markdown(brief: dict) -> str:
         lines.extend(f'- {_brief_appearance_text(item)}' for item in brief["brief_appearances"])
     lines.extend(["", "## Entities", ""])
     _markdown_entities(lines, brief.get("entities", summary["entities"]))
-    lines.extend(["", "## Full transcript", "", "| Time | Speaker | Original | English |",
-                  "| --- | --- | --- | --- |"])
+    lines.extend(["", "## Full transcript", ""])
+    if _translated(brief):
+        lines.extend([_markdown_text(TRANSLATION_NOTE), ""])
+    lines.extend(["| Time | Speaker | Language | Original | English |", "| --- | --- | --- | --- | --- |"])
     for row in brief["transcript"]:
         lines.append(f'| {timestamp(row["start"])} – {timestamp(row["end"])} | '
-                     f'{_markdown_text(row.get("speaker"))} | '
+                     f'{_markdown_text(row.get("speaker"))} | {_markdown_text(_line_language(row))} | '
                      f'{_markdown_text(row["text"])} | {_markdown_text(row["english"])} |')
     return "\n".join(lines) + "\n"
 

@@ -189,7 +189,7 @@ def test_end_to_end(synthetic_media, fake_whisper, fake_faces, tmp_path, monkeyp
     assert (html.index("Assessment (inferred") < html.index("Summary</h2>")
             < html.index("People seen</h2>") < html.index("People cards</h2>"))
     markdown = (tmp_path / "brief.md").read_text(encoding="utf-8")
-    assert "| Time | Speaker | Original | English |" in markdown
+    assert "| Time | Speaker | Language | Original | English |" in markdown
     assert "Speaker 1" in markdown and "unlinked" in markdown
     assert not list(tmp_path.glob("*.wav"))
 
