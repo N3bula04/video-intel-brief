@@ -13,7 +13,7 @@ authors = [{name = "N3bula04"}]
 dynamic = ["dependencies"]
 
 [project.optional-dependencies]
-speakers = ["torch>=2.0", "torchaudio>=2.0", "speechbrain>=1.1.2"]
+speakers = ["torch>=2.0", "torchaudio>=2.11.1", "speechbrain>=1.1.2"]
 nlp = ["spacy>=3.8"]
 entities = ["spacy>=3.8"]
 ocr = ["rapidocr>=3,<4", "onnxruntime"]
