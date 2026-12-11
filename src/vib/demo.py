@@ -5,6 +5,10 @@ clip whose "voices" are two plain tones, then runs ``analyze`` with a scripted
 speech model and a scripted voice model. Everything after the models (speaker
 clustering, names from self-introductions, the summary and the reports) is
 the same code a real run uses. The people and places are fictional.
+
+The last two lines are in Mandarin and Malay so the demo shows the per-line
+language check: the scripted model "hears" a line's language from its tone, and
+returns the line and its English translation as Whisper would.
 """
 import subprocess
 from pathlib import Path
@@ -24,7 +28,14 @@ SCRIPT = [
     (19.0, 24.0, 700, "We found the cracks during a routine inspection, so closing the station was the safe choice."),
     (24.0, 30.0, 700, "Will the buses cope with the morning rush? We are adding forty extra buses from Tuesday."),
     (30.0, 36.0, 300, "The Valdrel Transit Authority says Veldrin Station will reopen on the twenty-first of March."),
+    (36.0, 42.0, 350, "交通局表示，额外的巴士将从周二开始运行。"),
+    (42.0, 48.0, 750, "Stesen Veldrin akan dibuka semula selepas pemeriksaan keselamatan terakhir."),
 ]
+# Tone of a non-English line -> (Whisper language code, English translation).
+OTHER_LANGUAGES = {
+    350: ("zh", "The transit authority said the extra buses will start running on Tuesday."),
+    750: ("ms", "Veldrin Station will reopen after a final safety inspection."),
+}
 DURATION = SCRIPT[-1][1]
 TITLE = "Veldrin Station closure (fictional demo)"
 
@@ -36,19 +47,36 @@ class ScriptedWhisper:
         pass
 
     def detect_language(self, audio):
-        return "en", 1.0, [("en", 1.0)]
+        language = _tone_language(audio)
+        if language == "en":
+            return "en", 0.97, [("en", 0.97)]
+        return language, 0.93, [(language, 0.93), ("en", 0.05)]
 
     def transcribe(self, audio, *, task, language):
         info = SimpleNamespace(language="en", language_probability=1.0)
+        if len(audio) < DURATION * SAMPLE_RATE * 0.9:
+            # A single line sent back for its own language: return just that line.
+            tone = _main_tone(audio)
+            line = next(text for _, _, freq, text in SCRIPT if freq == tone)
+            text = OTHER_LANGUAGES[tone][1] if task == "translate" else line
+            return iter([SimpleNamespace(start=0.0, end=len(audio) / SAMPLE_RATE, text=text)]), info
         return (SimpleNamespace(start=start, end=end, text=text) for start, end, _, text in SCRIPT), info
+
+
+def _main_tone(samples) -> float:
+    samples = np.asarray(samples, dtype=np.float32).reshape(-1)
+    spectrum = np.abs(np.fft.rfft(samples))
+    peak = np.fft.rfftfreq(len(samples), 1 / SAMPLE_RATE)[int(spectrum.argmax())]
+    return min({freq for _, _, freq, _ in SCRIPT}, key=lambda freq: abs(freq - peak))
+
+
+def _tone_language(samples) -> str:
+    return OTHER_LANGUAGES.get(_main_tone(samples), ("en",))[0]
 
 
 def tone_voice(samples):
     """Stands in for the voice model: the main tone of a window is its 'voice'."""
-    samples = np.asarray(samples, dtype=np.float32).reshape(-1)
-    spectrum = np.abs(np.fft.rfft(samples))
-    peak = np.fft.rfftfreq(len(samples), 1 / SAMPLE_RATE)[int(spectrum.argmax())]
-    return np.array([1.0, 0.0]) if peak < 500 else np.array([0.0, 1.0])
+    return np.array([1.0, 0.0]) if _main_tone(samples) < 500 else np.array([0.0, 1.0])
 
 
 def make_clip(path: Path) -> Path:

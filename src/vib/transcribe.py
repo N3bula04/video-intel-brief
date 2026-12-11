@@ -4,6 +4,27 @@ from pathlib import Path
 
 import numpy as np
 
+SAMPLE_RATE = 16000
+# Whisper's language guess is unreliable on very short audio, so shorter lines keep
+# the video's main language.
+LINE_CHECK_SECONDS = 2.0
+# How sure Whisper must be before a line is treated as another language.
+LINE_SWITCH_PROBABILITY = 0.7
+# Whisper often confuses these with each other; switching between them adds noise, not meaning.
+CLOSE_LANGUAGES = [{"ms", "id"}]
+LANGUAGE_NAMES = {
+    "en": "English", "zh": "Chinese (Mandarin)", "yue": "Cantonese", "ms": "Malay",
+    "id": "Indonesian", "ta": "Tamil", "hi": "Hindi", "th": "Thai", "vi": "Vietnamese",
+    "tl": "Tagalog", "ja": "Japanese", "ko": "Korean", "fr": "French", "de": "German",
+    "es": "Spanish", "pt": "Portuguese", "ru": "Russian", "ar": "Arabic",
+}
+MACHINE_TRANSLATION = "machine translation"
+
+
+def language_name(code) -> str:
+    """Readable name for a Whisper language code, falling back to the code itself."""
+    return LANGUAGE_NAMES.get(code, code or "unknown")
+
 
 class Transcript(list):
     """Transcript segments with language metadata, preserving three-value unpacking."""
@@ -38,6 +59,73 @@ def align_translation(original: list[dict], translated: list[dict]) -> None:
             source["english"] = " ".join(filter(None, [source["english"], english["text"]]))
 
 
+def _close(left, right) -> bool:
+    return left == right or any({left, right} <= group for group in CLOSE_LANGUAGES)
+
+
+def _text(model, clip, task, language) -> str:
+    spans, _ = model.transcribe(clip, task=task, language=language)
+    return " ".join(span.text.strip() for span in spans if span.text.strip())
+
+
+def check_line_languages(model, audio, transcript, main_language, translate=True) -> int:
+    """Mark each line's language and redo lines spoken in a different language.
+
+    Mixed-language video (for example English with Mandarin or Malay) is common in
+    Southeast Asia, but the main pass transcribes everything in one language. Each
+    line of LINE_CHECK_SECONDS or more gets its own language guess. When Whisper is
+    at least LINE_SWITCH_PROBABILITY sure that a line is in another language, the
+    line is transcribed again in that language and, unless it is English, translated
+    to English. Returns how many lines changed language.
+    """
+    switched = 0
+    for line in transcript:
+        line["language"] = main_language
+        line["language_probability"] = None
+        if line["end"] - line["start"] < LINE_CHECK_SECONDS:
+            continue
+        clip = audio[int(line["start"] * SAMPLE_RATE):int(line["end"] * SAMPLE_RATE)]
+        if not np.any(clip):
+            continue
+        code, probability, scores = model.detect_language(clip)
+        scores = dict(scores or ())
+        scores[code] = probability
+        if _close(code, main_language) or float(probability) < LINE_SWITCH_PROBABILITY:
+            line["language_probability"] = float(scores.get(main_language, probability))
+            continue
+        text = _text(model, clip, "transcribe", code)
+        if not text:
+            continue
+        line.update(text=text, language=code, language_probability=float(probability))
+        if code == "en":
+            line["english"] = text
+        elif translate:
+            line["english"] = _text(model, clip, "translate", code) or None
+        else:
+            line["english"] = None
+        switched += 1
+    for line in transcript:
+        if line["language"] == "en":
+            line["english_source"] = "original"
+        else:
+            line["english_source"] = MACHINE_TRANSLATION if line.get("english") else None
+    return switched
+
+
+def language_mix(transcript) -> list[dict]:
+    """Share of transcribed speech time in each language, largest first."""
+    seconds = {}
+    for line in transcript:
+        if line.get("language"):
+            seconds[line["language"]] = seconds.get(line["language"], 0.0) + line["end"] - line["start"]
+    total = sum(seconds.values())
+    return [
+        {"language": code, "name": language_name(code), "seconds": round(value, 1),
+         "share": round(value / total, 3) if total else 0.0}
+        for code, value in sorted(seconds.items(), key=lambda item: -item[1])
+    ]
+
+
 def _language_vote(model, audio, speech_timestamps=None):
     samples_per_ten_seconds = 10 * 16000
     count = min(5, 1 + (len(audio) - 1) // samples_per_ten_seconds)
@@ -70,7 +158,8 @@ def _language_vote(model, audio, speech_timestamps=None):
     return detected, scores[detected], scores
 
 
-def transcribe(wav: Path, model_name="small", translate=True, model_factory=None, *, audio=None, language=None):
+def transcribe(wav: Path, model_name="small", translate=True, model_factory=None, *, audio=None, language=None,
+               line_languages=True):
     if audio is None:
         audio = _read_pcm_wav(wav)
     if not len(audio):
@@ -128,4 +217,19 @@ def transcribe(wav: Path, model_name="small", translate=True, model_factory=None
             source["english"] = source["text"]
     elif translate and original:
         align_translation(original, segments("translate"))
+    # A language the person forced is respected for every line.
+    check = (line_languages and reason != "forced by --language"
+             and callable(getattr(model, "detect_language", None)))
+    if check:
+        switched = check_line_languages(model, audio, original, language, translate)
+    else:
+        for line in original:
+            line.update(language=language, language_probability=None,
+                        english_source="original" if language == "en"
+                        else (MACHINE_TRANSLATION if line.get("english") else None))
+    original.language_metadata.update(
+        language_mix=language_mix(original),
+        line_language_check="on" if check else "off",
+        lines_in_other_language=switched if check else 0,
+    )
     return original, language, probability

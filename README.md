@@ -7,7 +7,9 @@ as-is under the MIT licence.
 
 Give it a **public video URL or a local video file**. It produces a brief:
 
-- a **transcript** (faster-whisper, with an English translation pass for other languages)
+- a **transcript** (faster-whisper) with each line's language marked and an English
+  translation beside lines in other languages, including **mixed-language video** such as
+  English with Mandarin or Malay
 - **on-screen text** read from sampled frames (RapidOCR), such as name captions and lower thirds
 - **speakers** (voice clustering) with speaking time and excerpts
 - **named people, each with the evidence for the name** (a caption, a self-introduction or the post's own metadata, with a timestamp and quote)
@@ -30,7 +32,8 @@ plus FFmpeg), run
 vib demo            # writes runs/demo/brief.html
 ```
 
-The demo builds a short clip with two fictional speakers, then runs the real
+The demo builds a short clip with two fictional speakers (one line each in Mandarin
+and Malay, to show translation), then runs the real
 pipeline on it with a scripted speech model and a scripted voice model, so nothing
 is downloaded. Speaker clustering, names from self-introductions, the summary and
 the reports are the same code a real run uses. Face and caption steps are skipped
@@ -64,6 +67,14 @@ benchmarks. The pattern matters more than the numbers:
   roles, not names. It was checked on generated clips only, not on real broadcasts, and
   the held-out numbers above do not cover it. Names are not cross-checked against the
   transcript, and Japanese or Korean names are not supported.
+- **Mixed-language video is checked line by line, but only with scripted models so far.**
+  Whisper guesses the language of each line of 2 seconds or more on its own, and a line it
+  is at least 70% sure is in another language is transcribed again in that language and
+  translated to English. Shorter lines keep the video's main language. A switch in the
+  middle of a sentence is not separated, and Malay and Indonesian are treated as one
+  language because Whisper often confuses them. The English for other languages is
+  Whisper's machine translation; the `small` model translates Mandarin loosely, so try
+  `--model medium` when translation matters and have a fluent reader check lines you rely on.
 - Low recall is by design: if there is no on-screen or spoken evidence for a name, it
   leaves the person unnamed rather than guess.
 - Voice-to-face links are heuristics. A link supported only by caption timing is shown as "possible".
@@ -147,6 +158,7 @@ Run `vib analyze --help` for the full list. The ones you are most likely to need
 | `--no-speakers` | Skips voice separation. |
 | `--speakers N` | Fixes the number of speakers instead of inferring it (`--max-speakers 6` caps the guess). |
 | `--no-translate` | Skips the English translation pass for other languages. |
+| `--single-language` | Skips the per-line language check (faster on long single-language videos). |
 | `--max-height 480` | Caps the resolution of URL downloads (use 720 for sharper captions). |
 | `--scenes` | Adds the opening frame and scene changes to the sampled-frames appendix. |
 | `--summarizer offline` | Picks the summary backend (see below). |
@@ -202,7 +214,8 @@ questions, and entities mentioned. Each card reports a face link with its
 confidence and evidence, or shows “unlinked.” The brief also includes key
 moments from key points, questions, and claims, a collapsed sampled-frames
 appendix, the appearance timeline, grouped entities, and a transcript with
-speaker labels. `brief.json` contains structured data and `brief.md` is a
+speaker labels and each line's language. When a video mixes languages, the header
+shows the share of speech in each, and machine-translated lines are labelled as such. `brief.json` contains structured data and `brief.md` is a
 text-friendly version.
 
 `claims.csv` is a verification worksheet. Each notable claim a speaker made gets a

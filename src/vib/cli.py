@@ -32,7 +32,7 @@ def analyze(source: str, out: Path, model="small", frame_interval=5, scenes=Fals
             min_speaker_seconds=MIN_SPEAKER_SECONDS,
             face_fps=4.0, link_threshold=0.5, min_detections=3, max_height=480,
             merge_distance=MERGE_DISTANCE, summarizer="offline", language=None, summary_timeout=None,
-            no_names=False, source_url=None, title=None):
+            no_names=False, source_url=None, title=None, line_languages=True):
     started = checkpoint = perf_counter()
     timings = {}
 
@@ -61,7 +61,8 @@ def analyze(source: str, out: Path, model="small", frame_interval=5, scenes=Fals
         audio = _read_pcm_wav(wav) if has_audio else None
         mark("audio_extraction")
         transcript, language, probability = (
-            transcribe(wav, model, translate, model_factory, audio=audio, language=language)
+            transcribe(wav, model, translate, model_factory, audio=audio, language=language,
+                       line_languages=line_languages)
             if has_audio else ([], None, None)
         )
         for span in transcript:
@@ -331,6 +332,8 @@ def main(argv=None) -> int:
     command.add_argument("--no-faces", action="store_true")
     command.add_argument("--no-names", action="store_true", help="skip names from captions, transcript, and post")
     command.add_argument("--no-translate", action="store_true")
+    command.add_argument("--single-language", action="store_true",
+                         help="skip the per-line language check for mixed-language video")
     diarization = command.add_mutually_exclusive_group()
     diarization.add_argument("--no-speakers", action="store_true", help="skip speaker diarization")
     diarization.add_argument("--speakers", type=positive_count, metavar="N", help="fix the speaker count")
@@ -368,7 +371,8 @@ def main(argv=None) -> int:
                                 max_height=args.max_height, merge_distance=args.merge_distance,
                                 summarizer=args.summarizer, language=args.language,
                                 summary_timeout=args.summary_timeout, no_names=args.no_names,
-                                source_url=args.source_url, title=args.title)
+                                source_url=args.source_url, title=args.title,
+                                line_languages=not args.single_language)
     except Exception as exc:
         print(redact_text(f"vib: {exc}"), file=sys.stderr)
         return 1
