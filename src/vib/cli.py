@@ -315,6 +315,23 @@ def _source_page(value):
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
+def export_intel(out: Path) -> int:
+    """Rebuild the who/what/when/where/why summary and STIX bundle from brief.json."""
+    from .intel import five_ws
+    from .report import write_intel
+
+    try:
+        brief = json.loads((out / "brief.json").read_text(encoding="utf-8"))
+        brief["intel"] = five_ws(brief)
+        write_intel(brief, out)
+    except (OSError, ValueError, KeyError) as exc:
+        print(redact_text(f"vib: could not export {out}: {exc}"), file=sys.stderr)
+        return 1
+    for filename in ("intel.json", "stix.json"):
+        print(redact_text(str((out / filename).resolve())))
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="vib", description="Build a local video brief.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -350,11 +367,15 @@ def main(argv=None) -> int:
                          help="total Codex summary budget (default: VIB_CODEX_TIMEOUT or 420)")
     demo = commands.add_parser("demo", help="run the offline demo on a generated fictional clip")
     demo.add_argument("--out", type=Path, default=Path("runs/demo"), help="output directory (default runs/demo)")
+    export = commands.add_parser("export", help="write intel.json and stix.json from an existing brief")
+    export.add_argument("out", type=Path, metavar="outdir")
     replay = commands.add_parser("relink", help="rebuild links and reports from saved observations")
     replay.add_argument("out", type=Path, metavar="outdir")
     replay.add_argument("--link-threshold", type=link_confidence, default=0.5)
     replay.add_argument("--media", type=Path, help="local analysis media for split-group thumbnails")
     args = parser.parse_args(argv)
+    if args.command == "export":
+        return export_intel(args.out)
     try:
         if args.command == "relink":
             brief = relink(args.out, args.link_threshold, media=args.media)

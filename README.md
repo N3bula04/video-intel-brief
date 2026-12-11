@@ -15,12 +15,19 @@ Give it a **public video URL or a local video file**. It produces a brief:
 - **named people, each with the evidence for the name** (a caption, a self-introduction or the post's own metadata, with a timestamp and quote)
 - links from a voice to a face in the video, only where on-screen timing supports it
 - a **summary brief**: topic, overview, timestamped key points and entities
+- a **who, what, when, where, why** summary: named people and organisations, the topic
+  and key points, dates and places mentioned (each with the line it came from), and the
+  video's apparent aim, which is always labelled as an inferred assessment with a confidence
+  level, its evidence and the other readings considered
+- a **STIX 2.1 export** (`stix.json`) of the same findings for threat intel platforms
+  such as OpenCTI or MISP
 - a **claims-to-verify worksheet** (`claims.csv`): each notable claim with its time,
   speaker, why it was flagged, a suggested first check and an "unverified" status
 - a **provenance record**: the file's SHA-256 and size, where it came from, when it was
   collected and analysed (UTC), and the container and stream metadata the file reports
 
-Open `brief.html` in a browser; `brief.json`, `brief.md` and `claims.csv` are also written.
+Open `brief.html` in a browser; `brief.json`, `brief.md`, `claims.csv`, `intel.json` and
+`stix.json` are also written.
 
 **See what a brief looks like:** [fictional sample brief](https://n3bula04.github.io/samples/video-intel-brief-sample.html)
 (a made-up reporter on a generated clip, so no real person appears).
@@ -217,6 +224,35 @@ appendix, the appearance timeline, grouped entities, and a transcript with
 speaker labels and each line's language. When a video mixes languages, the header
 shows the share of speech in each, and machine-translated lines are labelled as such. `brief.json` contains structured data and `brief.md` is a
 text-friendly version.
+
+**Who, what, when, where, why.** Near the top of the brief, and in `intel.json`:
+
+- **Who:** each named person with their speaker, role and the evidence for the name;
+  unnamed speakers with their share of speaking time; organisations mentioned.
+- **What:** the topic, key points and how many claims are in `claims.csv`.
+- **When:** dates and times said in the video, each with its time and quote, plus the
+  file's own creation date (as the file claims) and when it was collected.
+- **Where:** places mentioned, from the named-entity model or from wording such as "in",
+  "at" or "from" (marked "possible place"). Nothing here locates where it was filmed.
+- **Why (intent):** an **assessment**, never a fact. Each line is checked for wording that
+  fits one of seven readings (inform or report, announce a plan, persuade, mobilise, promote
+  or sell, warn, explain). The best-supported reading is given with **low** or **moderate**
+  confidence, up to three quoted lines as evidence and the other readings with their counts.
+  Keyword cues cannot see tone or context, so confidence never goes above moderate, and with
+  no supporting wording intent is not assessed at all.
+
+`stix.json` is a STIX 2.1 bundle: a `report`, the analysed file (SHA-256, name, size) and
+source URL as `observed-data`, an `identity` for each named person and organisation, and
+two `note` objects, one with the who/what/when/where summary and one with the intent
+assessment, labelled `assessment` and `inferred`, with STIX confidence 15 (low) or 50
+(moderate). Places stay in the note because a STIX `location` needs a country, region or
+coordinates and the video gives only a name. The bundle names real people when the video
+does, so keep it private like the rest of the run output. To rebuild `intel.json` and
+`stix.json` from an existing run, for example after an upgrade:
+
+```bash
+vib export runs/clip
+```
 
 `claims.csv` is a verification worksheet. Each notable claim a speaker made gets a
 row with its ID, time, speaker (and name, where the evidence supports one), the exact
