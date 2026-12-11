@@ -56,7 +56,14 @@ benchmarks. The pattern matters more than the numbers:
 - **Works best** on English news and interview videos that show a name caption bar.
   It names who it can see evidence for, and stays quiet otherwise.
 - **Weak on** podcasts and talk shows without captions (recall was 0% on the ones I
-  tried), names written in Chinese or other Han-script text, and vertical short-form video.
+  tried) and vertical short-form video.
+- **Chinese caption names are new and not yet measured.** Name cards in simplified or
+  traditional Chinese are read when the name is two to four characters starting with a
+  common family name (陈美玲, 欧阳娜娜), or a transliterated name joined by a middle dot
+  (约翰·史密斯). Lines with titles or organisation words (记者, 部长, 政府) are treated as
+  roles, not names. It was checked on generated clips only, not on real broadcasts, and
+  the held-out numbers above do not cover it. Names are not cross-checked against the
+  transcript, and Japanese or Korean names are not supported.
 - Low recall is by design: if there is no on-screen or spoken evidence for a name, it
   leaves the person unnamed rather than guess.
 - Voice-to-face links are heuristics. A link supported only by caption timing is shown as "possible".
