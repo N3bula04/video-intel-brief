@@ -12,6 +12,7 @@ from .codex_summary import ASSESSMENT
 from .fetch import http_url
 from .names import _caption_agrees
 from .people import ASSESSMENT_HEADING, identity_role, merge_linked_identities
+from .provenance import NOTE as PROVENANCE_NOTE, provenance_rows
 
 GALLERY_NOTE = "Faces are grouped by visual similarity within this video. Names come from text evidence."
 
@@ -361,6 +362,14 @@ def render_html(brief: dict, directory: Path) -> str:
     candidates = _html_names(row for row in brief.get("names", []) if row["status"] != "assigned")
     ocr_status = f'<p>{_html_text(brief["ocr_status"])}</p>' if brief.get("ocr_status") else ""
     appendix = _time_list(brief.get("sampled_frames", []))
+    provenance = "".join(
+        f"<tr><th>{_html_text(label)}</th><td>{_html_text(value)}</td></tr>"
+        for label, value in provenance_rows(brief.get("provenance"))
+    )
+    provenance_html = (
+        f"<section><h2>Provenance</h2><table><tbody>{provenance}</tbody></table>"
+        f"<p>{_html_text(PROVENANCE_NOTE)}</p></section>" if provenance else ""
+    )
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{CSP}">
@@ -371,6 +380,7 @@ def render_html(brief: dict, directory: Path) -> str:
  · License: {_html_text(source["license"])}</p>
 <p>Language: {_html_text(brief["language"])}{confidence}{language_details}
  · Duration: {timestamp(brief["duration"])}</p></header>
+{provenance_html}
 <section><h2>Topic: {_html_text(brief.get("topic", summary.get("topic")))}</h2>{ai_label}
 <h3>What this video is about</h3><p>{_html_text(brief.get("about", summary.get("about")))}</p>
 <h3>{_html_text(ASSESSMENT_HEADING)}</h3>
@@ -414,6 +424,15 @@ def _markdown_entities(lines, entities):
     lines.extend(rows or ["None recorded."])
 
 
+def _markdown_provenance(provenance):
+    rows = provenance_rows(provenance)
+    if not rows:
+        return []
+    lines = ["## Provenance", "", "| Field | Value |", "| --- | --- |"]
+    lines.extend(f"| {_markdown_text(label)} | {_markdown_text(value)} |" for label, value in rows)
+    return [*lines, "", _markdown_text(PROVENANCE_NOTE), ""]
+
+
 def render_markdown(brief: dict) -> str:
     source = brief["source"]
     summary = brief["summary"]
@@ -429,6 +448,7 @@ def render_markdown(brief: dict) -> str:
         *([f'Language confidence: {probability:.0%}'] if probability is not None else []),
         *(f"{label}: {_markdown_text(value)}" for label, value in details),
         f'Duration: {timestamp(brief["duration"])}', "",
+        *_markdown_provenance(brief.get("provenance")),
         f'## Topic: {_markdown_text(brief.get("topic", summary.get("topic")))}', "",
         "### What this video is about", "",
         *([ASSESSMENT, ""] if brief.get("summarizer") == "codex" else []),

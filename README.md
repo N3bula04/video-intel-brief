@@ -13,6 +13,8 @@ Give it a **public video URL or a local video file**. It produces a brief:
 - **named people, each with the evidence for the name** (a caption, a self-introduction or the post's own metadata, with a timestamp and quote)
 - links from a voice to a face in the video, only where on-screen timing supports it
 - a **summary brief**: topic, overview, timestamped key points and entities
+- a **provenance record**: the file's SHA-256 and size, where it came from, when it was
+  collected and analysed (UTC), and the container and stream metadata the file reports
 
 Open `brief.html` in a browser; `brief.json` and `brief.md` are also written.
 
@@ -192,7 +194,16 @@ confidence and evidence, or shows “unlinked.” The brief also includes key
 moments from key points, questions, and claims, a collapsed sampled-frames
 appendix, the appearance timeline, grouped entities, and a transcript with
 speaker labels. `brief.json` contains structured data and `brief.md` is a
-text-friendly version. Sample JPEGs for retained face groups are in `faces/`.
+text-friendly version.
+
+A **Provenance** section sits under the title. It records the SHA-256 and size of
+the exact file analysed, whether it was downloaded or supplied locally, the
+collection time for downloads and the analysis time (both UTC), the tool version,
+and the container and stream metadata from `ffprobe`. Container dates and encoder
+tags are shown as what the file claims, since any software can write or edit them.
+Only the file name is kept, never its local folder, and location tags are left out.
+A re-encoded copy of the same video hashes differently, so the hash proves which
+file you analysed, not which video. Sample JPEGs for retained face groups are in `faces/`.
 Use a fresh output directory for each analysis to keep outputs from different
 runs separate. Keep run outputs in ignored directories such as `runs/clip`.
 

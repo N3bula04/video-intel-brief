@@ -17,6 +17,7 @@ from .names import (
     restore_transcript_text, split_caption_faces,
 )
 from .people import build_cards
+from .provenance import media_provenance, utc_now
 from .report import redact_text, timestamp, write_reports
 from .speaker_split import split_mixed_speakers, validate_speaker_clusters
 from .speakers import MERGE_DISTANCE, MIN_SPEAKER_SECONDS, diarize, load_voices, save_voices
@@ -47,6 +48,9 @@ def analyze(source: str, out: Path, model="small", frame_interval=5, scenes=Fals
     with TemporaryDirectory(prefix="vib-") as temporary:
         work = Path(temporary)
         media, metadata = fetch(source, work, max_height, source_url=source_url)
+        downloaded = http_url(source)
+        provenance = media_provenance(media, url=source if downloaded else None,
+                                      collected_at=utc_now() if downloaded else None)
         if source_url is not None:
             metadata["post_title"] = None
         if title is not None:
@@ -119,7 +123,7 @@ def analyze(source: str, out: Path, model="small", frame_interval=5, scenes=Fals
     cards = build_cards(transcript, speaker_rows, links, people)
     mark("linking")
     brief = {
-        "source": metadata, "duration": duration, "language": language,
+        "source": metadata, "provenance": provenance, "duration": duration, "language": language,
         "language_probability": probability,
         **getattr(transcript, "language_metadata", {}),
         "sampled_frames": scene_moments,
