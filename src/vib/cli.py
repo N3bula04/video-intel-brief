@@ -315,31 +315,8 @@ def _source_page(value):
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
-def export_intel(out: Path) -> int:
-    """Rebuild the who/what/when/where/why summary and STIX bundle from brief.json."""
-    from .intel import five_ws
-    from .report import write_intel
-
-    try:
-        brief = json.loads((out / "brief.json").read_text(encoding="utf-8"))
-        brief["intel"] = five_ws(brief)
-        write_intel(brief, out)
-    except (OSError, ValueError, KeyError) as exc:
-        print(redact_text(f"vib: could not export {out}: {exc}"), file=sys.stderr)
-        return 1
-    for filename in ("intel.json", "stix.json"):
-        print(redact_text(str((out / filename).resolve())))
-    return 0
-
-
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="vib", description="Build a local video brief.")
-    commands = parser.add_subparsers(dest="command", required=True)
-    command = commands.add_parser("analyze", help="analyze a public URL or local video")
-    command.add_argument("source", metavar="URL-or-file")
-    command.add_argument("--title", help="override the brief title")
-    command.add_argument("--source-url", type=_source_page, help="original page URL for a local file")
-    command.add_argument("--out", type=Path, required=True, help="output directory")
+def _add_analysis_options(command):
+    """Options shared by analyze and batch."""
     command.add_argument("--max-height", type=positive_count, default=480, help="maximum URL video height")
     command.add_argument("--model", default="small", help="faster-whisper model name or local path")
     command.add_argument("--language", type=language_code, metavar="CODE", help="force the spoken language")
@@ -365,6 +342,71 @@ def main(argv=None) -> int:
     command.add_argument("--summarizer", choices=("offline", "codex", "llm"), default="offline")
     command.add_argument("--summary-timeout", type=positive_interval, metavar="SECONDS",
                          help="total Codex summary budget (default: VIB_CODEX_TIMEOUT or 420)")
+
+
+def _analysis_kwargs(args) -> dict:
+    return dict(
+        model=args.model, frame_interval=args.frame_interval, scenes=args.scenes,
+        faces=not args.no_faces, translate=not args.no_translate, no_speakers=args.no_speakers,
+        speakers=args.speakers, max_speakers=args.max_speakers, face_fps=args.face_fps,
+        min_speaker_seconds=args.min_speaker_seconds, link_threshold=args.link_threshold,
+        min_detections=args.min_detections, max_height=args.max_height,
+        merge_distance=args.merge_distance, summarizer=args.summarizer, language=args.language,
+        summary_timeout=args.summary_timeout, no_names=args.no_names,
+        line_languages=not args.single_language,
+    )
+
+
+def run_batch_command(args) -> int:
+    from .batch import run_batch
+
+    try:
+        index = run_batch(args.folder, args.out, recursive=args.recursive, redo=args.redo,
+                          analyze_fn=analyze, log=lambda line: print(line, file=sys.stderr),
+                          **_analysis_kwargs(args))
+    except Exception as exc:
+        print(redact_text(f"vib: {exc}"), file=sys.stderr)
+        return 1
+    summary = index["summary"]
+    print(f'{summary["videos"]} videos · {summary["analysed"]} analysed · {summary["skipped"]} skipped'
+          f' · {summary["failed"]} failed · {summary["names_in_several_videos"]} names in more than one video')
+    for filename in ("index.html", "index.json", "names.csv", "entities.csv"):
+        print(redact_text(str((args.out / filename).resolve())))
+    return 1 if summary["failed"] == summary["videos"] else 0
+
+
+def export_intel(out: Path) -> int:
+    """Rebuild the who/what/when/where/why summary and STIX bundle from brief.json."""
+    from .intel import five_ws
+    from .report import write_intel
+
+    try:
+        brief = json.loads((out / "brief.json").read_text(encoding="utf-8"))
+        brief["intel"] = five_ws(brief)
+        write_intel(brief, out)
+    except (OSError, ValueError, KeyError) as exc:
+        print(redact_text(f"vib: could not export {out}: {exc}"), file=sys.stderr)
+        return 1
+    for filename in ("intel.json", "stix.json"):
+        print(redact_text(str((out / filename).resolve())))
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="vib", description="Build a local video brief.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    command = commands.add_parser("analyze", help="analyze a public URL or local video")
+    command.add_argument("source", metavar="URL-or-file")
+    command.add_argument("--title", help="override the brief title")
+    command.add_argument("--source-url", type=_source_page, help="original page URL for a local file")
+    command.add_argument("--out", type=Path, required=True, help="output directory")
+    _add_analysis_options(command)
+    batch = commands.add_parser("batch", help="brief every video in a folder and index names across them")
+    batch.add_argument("folder", type=Path)
+    batch.add_argument("--out", type=Path, required=True, help="output directory for all briefs and the index")
+    batch.add_argument("--recursive", action="store_true", help="include videos in subfolders")
+    batch.add_argument("--redo", action="store_true", help="analyse again even when a brief already exists")
+    _add_analysis_options(batch)
     demo = commands.add_parser("demo", help="run the offline demo on a generated fictional clip")
     demo.add_argument("--out", type=Path, default=Path("runs/demo"), help="output directory (default runs/demo)")
     export = commands.add_parser("export", help="write intel.json and stix.json from an existing brief")
@@ -376,6 +418,8 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.command == "export":
         return export_intel(args.out)
+    if args.command == "batch":
+        return run_batch_command(args)
     try:
         if args.command == "relink":
             brief = relink(args.out, args.link_threshold, media=args.media)
@@ -384,16 +428,8 @@ def main(argv=None) -> int:
 
             brief = run_demo(args.out)
         else:
-            brief = analyze(args.source, args.out, args.model, args.frame_interval, args.scenes,
-                                not args.no_faces, not args.no_translate, no_speakers=args.no_speakers,
-                                speakers=args.speakers, max_speakers=args.max_speakers, face_fps=args.face_fps,
-                                min_speaker_seconds=args.min_speaker_seconds,
-                                link_threshold=args.link_threshold, min_detections=args.min_detections,
-                                max_height=args.max_height, merge_distance=args.merge_distance,
-                                summarizer=args.summarizer, language=args.language,
-                                summary_timeout=args.summary_timeout, no_names=args.no_names,
-                                source_url=args.source_url, title=args.title,
-                                line_languages=not args.single_language)
+            brief = analyze(args.source, args.out, source_url=args.source_url, title=args.title,
+                            **_analysis_kwargs(args))
     except Exception as exc:
         print(redact_text(f"vib: {exc}"), file=sys.stderr)
         return 1
