@@ -115,6 +115,15 @@ def _who(brief):
         })
         named_speakers.add(row.get("speaker"))
         named.add(row["name"].casefold())
+    for row in brief.get("named_on_screen", []):
+        if row["name"].casefold() in named:
+            continue
+        people.append({
+            "name": row["name"], "speaker": None, "role": row.get("role"),
+            "name_source": "caption card only", "confidence": None,
+            "evidence": {"time": timestamp(row["first_seen"]), "quote": row.get("caption")},
+        })
+        named.add(row["name"].casefold())
     unnamed = [
         {"speaker": card["speaker"], "role": card.get("role") or card.get("assessment"),
          "speaking_share": round(card.get("speaking_share") or 0.0, 3)}

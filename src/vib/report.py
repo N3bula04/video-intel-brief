@@ -170,6 +170,16 @@ def _gallery_details(person):
             yield f'{source} · {_sample_time(evidence["timestamp"])} · “{quote}”'
 
 
+ON_SCREEN_NOTE = ("These names were shown on a caption card, but the person could not be "
+                  "matched to a face or a voice in this video. Check the frame before relying on it.")
+
+
+def _on_screen_text(row):
+    role = f' · {row["role"]}' if row.get("role") else ""
+    return (f'{row["name"]}{role} · caption at {timestamp(row["first_seen"])}'
+            f' · read in {row["frames"]} frames')
+
+
 def _gallery_spelling(person):
     changes = list(person.get("spelling", []))
     for row in person.get("names", []):
@@ -424,6 +434,10 @@ def render_html(brief: dict, directory: Path) -> str:
         + "</article>"
         for person in gallery
     )
+    on_screen = "".join(f"<li>{_html_text(_on_screen_text(row))}</li>"
+                        for row in brief.get("named_on_screen", []))
+    on_screen_html = (f"<h3>Named on screen only</h3><p>{_html_text(ON_SCREEN_NOTE)}</p><ul>{on_screen}</ul>"
+                      if on_screen else "")
     candidates = _html_names(row for row in brief.get("names", []) if row["status"] != "assigned")
     ocr_status = f'<p>{_html_text(brief["ocr_status"])}</p>' if brief.get("ocr_status") else ""
     appendix = _time_list(brief.get("sampled_frames", []))
@@ -456,6 +470,7 @@ def render_html(brief: dict, directory: Path) -> str:
 <section><h2>People seen</h2>
 <p>{GALLERY_NOTE}</p>
 {f'<div class="gallery">{gallery_html}</div>' if gallery_html else "<p>No face appearances recorded.</p>"}
+{on_screen_html}
 {("<h3>Name candidates</h3>" + candidates) if candidates else ""}{ocr_status}</section>
 <section><h2>People cards</h2>
 <p>Face links are anonymous estimates from on-screen timing, caption and transcript evidence, and mouth motion within this video.</p>
@@ -548,6 +563,9 @@ def render_markdown(brief: dict) -> str:
         thumbnail = person["thumbnail"]
         if thumbnail and re.fullmatch(r"faces/person-[a-z]+\.jpg", thumbnail):
             lines.extend(["", f"![Sample face crop]({thumbnail})"])
+    if brief.get("named_on_screen"):
+        lines.extend(["", "### Named on screen only", "", _markdown_text(ON_SCREEN_NOTE), ""])
+        lines.extend(f'- {_markdown_text(_on_screen_text(row))}' for row in brief["named_on_screen"])
     candidates = [row for row in brief.get("names", []) if row["status"] != "assigned"]
     if candidates:
         lines.extend(["", "### Name candidates", ""])
