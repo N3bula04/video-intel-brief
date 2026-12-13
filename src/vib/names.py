@@ -1,7 +1,7 @@
 """Attach names from local text evidence and within-video timing."""
 import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 from functools import lru_cache
 from itertools import groupby
@@ -44,7 +44,11 @@ ROLE_WORDS = set(
     "founder specialist researcher analyst lecturer "
     "directora periodista corresponsal redactor redactora presentador presentadora "
     "directeur directrice journaliste rédacteur rédactrice présentateur présentatrice "
-    "korrespondent korrespondentin redakteur redakteurin".split()
+    "korrespondent korrespondentin redakteur redakteurin "
+    # Public office and profession titles that appear alone on a caption's role line.
+    "senator minister president governor ambassador spokesperson spokesman spokeswoman "
+    "chairman chairwoman secretary economist scientist politician diplomat adviser advisor "
+    "executive councillor councilor lawmaker legislator".split()
 )
 DEMONYMS = set(
     "afghan african american arab argentine asian australian austrian bangladeshi belgian "
@@ -387,7 +391,9 @@ ROLE_HEADS = TITLE_WORDS - {"group", "centre", "center"}
 REPORT_CREDIT = re.compile(
     r"^(?:report(?:er|ing)?(?: by)?|berichterstattung|bericht|reportage(?: de)?|"
     r"reportero|reportera|reportaje|por|informa|reportagem|reporterin|laporan|"
-    r"รายงาน|记者|記者)\s*:\s*", re.I,
+    r"รายงาน|记者|記者)\s*:\s*"
+    # German bylines read as "Bericht Name" when OCR drops the colon.
+    r"|^(?:bericht|berichterstattung)\s+(?=\S)", re.I,
 )
 CREDIT = re.compile(r"\bcopyright\b|\ball rights reserved\b", re.I)
 
@@ -1001,6 +1007,8 @@ def _caption_names(hits, targets, roles, duration=0, vocabulary=None, role_evide
             record = _record(name, "caption", {"text": hit.get("raw_text", hit["text"]), "timestamp": stamp,
                              "box": hit.get("box")}, min(0.9, max(0.0, hit.get("confidence", 0.8))),
                              person=person)
+            if hit["trusted_caption"]:
+                record["trusted_caption"] = True
             if hit.get("credit"):
                 record["evidence"]["credit_role"] = hit["credit"]
             if block_roles:
@@ -1443,6 +1451,7 @@ def apply_names(brief, observations, detections):
                          else "assigned" if row["speaker"] or row["person"] else "candidate")
         key = (_name_key(row["name"]), row["status"], row["person"], row["speaker"])
         representative = grouped.setdefault(key, row)
+        trusted = representative.get("trusted_caption") or row.get("trusted_caption")
         sample = {**evidence, "source": row["source"]}
         if sample not in representative.setdefault("occurrences", []):
             representative["occurrences"].append(sample)
@@ -1458,6 +1467,8 @@ def apply_names(brief, observations, detections):
                 and row["confidence"] > representative["confidence"]
             ):
                 representative.update({key: value for key, value in row.items() if key != "aliases"})
+        if trusted:
+            representative["trusted_caption"] = True
     names = list(grouped.values())
     for row in names:
         samples = row["occurrences"]
@@ -1492,3 +1503,59 @@ def apply_names(brief, observations, detections):
                 ))
                 if _display_priority(best):
                     row["name"] = best["name"]
+    brief["named_on_screen"] = names_on_screen(brief)
+
+
+# A lower-third name card stays up for a few seconds. Text that stays longer is
+# usually a title, a quoted post or a programme graphic rather than a name card.
+NAME_CARD_MAX_SECONDS = 15.0
+# The last tenth of a video is where closing credits and sponsor cards appear.
+CLOSING_SHARE = 0.9
+
+
+def _longest_showing(stamps):
+    longest = 0.0
+    start = previous = stamps[0]
+    for stamp in stamps[1:]:
+        if stamp - previous > CAPTION_FRAME_GAP:
+            start = stamp
+        previous = stamp
+        longest = max(longest, previous - start)
+    return longest
+
+
+def names_on_screen(brief):
+    """List people named by a caption card who could not be matched to a face or a voice.
+
+    A name qualifies only when the caption reader trusted it as a name card (a level
+    lower-third line, not crowded by other text), it was read in at least two sampled
+    frames, it was shown for no more than NAME_CARD_MAX_SECONDS at a time, and it was
+    not only in the closing credits. Names already shown for a face or speaker are skipped.
+    """
+    duration = brief.get("duration") or 0
+    shown = [row["name"] for row in (*brief.get("people", []), *brief.get("cards", []))
+             if row.get("name")]
+    found = []
+    for row in sorted(brief.get("names", []), key=lambda row: row.get("first_timestamp", 0)):
+        if row["source"] != "caption" or row["status"] != "candidate" or not row.get("trusted_caption"):
+            continue
+        samples = [sample for sample in row.get("occurrences", [row["evidence"]]) if "timestamp" in sample]
+        stamps = sorted({sample["timestamp"] for sample in samples})
+        if len(stamps) < 2 or _longest_showing(stamps) > NAME_CARD_MAX_SECONDS:
+            continue
+        if duration and stamps[0] >= CLOSING_SHARE * duration:
+            continue
+        if any(_name_variant(row["name"], other) for other in shown):
+            continue
+        roles = [role for sample in samples for role in sample.get("role_text", [])]
+        if not roles:
+            roles = [sample["credit_role"] for sample in samples if sample.get("credit_role")]
+        found.append({
+            "name": row["name"],
+            "role": Counter(roles).most_common(1)[0][0] if roles else None,
+            "first_seen": stamps[0],
+            "frames": len(stamps),
+            "caption": samples[0].get("text", row["name"]),
+        })
+        shown.append(row["name"])
+    return found
