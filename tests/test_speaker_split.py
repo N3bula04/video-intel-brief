@@ -1,3 +1,4 @@
+import os
 import stat
 from types import SimpleNamespace
 
@@ -110,7 +111,8 @@ def test_diarize_hook_and_private_archive(tmp_path):
     path = tmp_path / "voices.npz"
     path.touch(mode=0o644)
     save_voices(path, **sink)
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no Unix permission bits
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     for field, values in load_voices(path).items():
         np.testing.assert_array_equal(values, sink[field])
     assert list(tmp_path.iterdir()) == [path]
