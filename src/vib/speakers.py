@@ -21,6 +21,7 @@ MERGE_DISTANCE = 0.7
 def load_embedder():
     import torch
     from speechbrain.inference.speaker import EncoderClassifier
+    from speechbrain.utils.fetching import LocalStrategy
 
     np.random.seed(0)
     torch.manual_seed(0)
@@ -29,6 +30,8 @@ def load_embedder():
         source="speechbrain/spkrec-ecapa-voxceleb",
         savedir=str(root / "ecapa"),
         run_opts={"device": "cpu"},
+        # Windows refuses symlinks without Developer Mode or admin rights.
+        local_strategy=LocalStrategy.COPY if os.name == "nt" else LocalStrategy.SYMLINK,
     )
 
     def embed(samples):
@@ -169,7 +172,8 @@ def save_voices(path, *, windows, vectors):
     try:
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as output:
             temporary = Path(output.name)
-            os.fchmod(output.fileno(), 0o600)
+            if hasattr(os, "fchmod"):  # not available on Windows
+                os.fchmod(output.fileno(), 0o600)
             np.savez_compressed(output, windows=np.asarray(windows, dtype=np.int64), vectors=vectors)
         temporary.replace(path)
     finally:
